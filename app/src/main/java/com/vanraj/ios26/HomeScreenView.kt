@@ -153,7 +153,10 @@ fun HomeScreenView(
                         batteryPct = batteryPct,
                         suggestions = apps.take(8),
                         lockState = lockState,
-                        context = context
+                        context = context,
+                        onOpenLockScreen = onOpenLockScreen,
+                        onOpenControlCenter = onOpenControlCenter,
+                        onOpenSearch = { showSearch = true }
                     )
                 }
                 page in 1..homePages.size -> {
@@ -215,7 +218,7 @@ fun HomeScreenView(
                 glassAlpha = lockState.glassAlpha,
                 blurRadius = lockState.blurRadius,
                 borderAlpha = lockState.borderAlpha,
-                onClick = { showSearch = true }
+                onClick = onOpenSearch
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
@@ -383,7 +386,10 @@ private fun TodayGlassPage(
     batteryPct: Int,
     suggestions: List<HomeAppItem>,
     lockState: LockCustomState,
-    context: Context
+    context: Context,
+    onOpenLockScreen: () -> Unit = {},
+    onOpenControlCenter: () -> Unit = {},
+    onOpenSearch: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier.fillMaxSize().padding(top = 6.dp),
