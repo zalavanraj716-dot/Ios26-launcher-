@@ -64,13 +64,13 @@ fun LiquidGlassSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    val clickModifier = if (onClick != null) {
+    val clickMod = if (onClick != null) {
         Modifier.clickable(onClick = onClick)
     } else {
         Modifier
     }
 
-    Box(modifier = modifier.clip(shape).then(clickModifier)) {
+    Box(modifier = modifier.clip(shape).then(clickMod)) {
         if (activeWhite) {
             Box(
                 modifier = Modifier
@@ -123,6 +123,6 @@ fun LiquidGlassSurface(
                 )
         )
 
-        Box(modifier = Modifier.matchParentSize(), content = content)
+        content()
     }
 }
