@@ -7,10 +7,9 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.os.BatteryManager
 import android.os.Build
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,6 +20,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -52,7 +52,6 @@ fun toggleTorchSafe(context: Context, enable: Boolean): Boolean = runCatching {
     true
 }.getOrDefault(false)
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LiquidGlassSurface(
     modifier: Modifier = Modifier,
@@ -66,16 +65,18 @@ fun LiquidGlassSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    val gestureMod = if (onClick != null || onLongClick != null) {
-        Modifier.combinedClickable(
-            onClick = { onClick?.invoke() },
-            onLongClick = { onLongClick?.invoke() }
-        )
+    val tapMod = if (onClick != null || onLongClick != null) {
+        Modifier.pointerInput(onClick, onLongClick) {
+            detectTapGestures(
+                onTap = { onClick?.invoke() },
+                onLongPress = { onLongClick?.invoke() }
+            )
+        }
     } else {
         Modifier
     }
 
-    Box(modifier = modifier.clip(shape).then(gestureMod)) {
+    Box(modifier = modifier.clip(shape).then(tapMod)) {
         if (activeWhite) {
             Box(
                 modifier = Modifier
