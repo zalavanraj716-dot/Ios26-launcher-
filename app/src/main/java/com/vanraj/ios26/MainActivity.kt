@@ -45,8 +45,9 @@ fun Ios26LauncherRoot() {
     val context = LocalContext.current
     var apps by remember { mutableStateOf<List<HomeAppItem>>(emptyList()) }
     var showLock by remember { mutableStateOf(false) }
+    var showCc by remember { mutableStateOf(false) }
     var torchOn by remember { mutableStateOf(false) }
-    var lockState by remember { mutableStateOf(LockCustomState()) }
+    var lockState by remember { mutableStateOf(LockCustomState(clockScaleY = 1.42f)) }
 
     LaunchedEffect(Unit) {
         apps = withContext(Dispatchers.IO) {
@@ -80,14 +81,11 @@ fun Ios26LauncherRoot() {
             apps = apps,
             lockState = lockState,
             onUpdateLockState = { lockState = it },
-            onOpenLockScreen = { showLock = true }
+            onOpenLockScreen = { showLock = true },
+            onOpenControlCenter = { showCc = true }
         )
 
-        AnimatedVisibility(
-            visible = showLock,
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
+        AnimatedVisibility(visible = showLock, enter = fadeIn(), exit = fadeOut()) {
             TallClockLockView(
                 lockState = lockState,
                 onUpdateLockState = { lockState = it },
@@ -113,6 +111,18 @@ fun Ios26LauncherRoot() {
                     }
                 },
                 onUnlock = { showLock = false }
+            )
+        }
+
+        AnimatedVisibility(visible = showCc, enter = fadeIn(), exit = fadeOut()) {
+            ControlCenterView(
+                lockState = lockState,
+                torchOn = torchOn,
+                onToggleTorch = {
+                    val next = !torchOn
+                    if (toggleTorchSafe(context, next)) torchOn = next
+                },
+                onDismiss = { showCc = false }
             )
         }
     }

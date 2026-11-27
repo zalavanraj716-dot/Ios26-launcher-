@@ -47,7 +47,8 @@ fun HomeScreenView(
     apps: List<HomeAppItem>,
     lockState: LockCustomState,
     onUpdateLockState: (LockCustomState) -> Unit,
-    onOpenLockScreen: () -> Unit
+    onOpenLockScreen: () -> Unit,
+    onOpenControlCenter: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
@@ -122,10 +123,10 @@ fun HomeScreenView(
                     glassAlpha = lockState.glassAlpha,
                     blurRadius = lockState.blurRadius,
                     borderAlpha = lockState.borderAlpha,
-                    onClick = onOpenLockScreen
+                    onClick = onOpenControlCenter
                 ) {
                     Text(
-                        "Lock",
+                        "Control",
                         color = Color.White,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
