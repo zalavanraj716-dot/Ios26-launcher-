@@ -3,7 +3,10 @@ package com.vanraj.ios26
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -29,6 +32,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -49,7 +54,7 @@ data class AppEntry(
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        super.onCreate(savedInstanceState: Bundle?)
         enableEdgeToEdge()
         setContent {
             IOS26HomeRoot()
@@ -61,34 +66,50 @@ class MainActivity : ComponentActivity() {
 fun LiquidGlassBox(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 28.dp,
+    blurRadius: Float = 24f,
     content: @Composable BoxScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.28f),
-                        Color.White.copy(alpha = 0.10f),
-                        Color.White.copy(alpha = 0.20f)
+    Box(modifier = modifier.clip(shape)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadius > 0f) {
+                        renderEffect = RenderEffect.createBlurEffect(
+                            blurRadius,
+                            blurRadius,
+                            Shader.TileMode.CLAMP
+                        ).asComposeRenderEffect()
+                    }
+                }
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.24f),
+                            Color.White.copy(alpha = 0.08f),
+                            Color.White.copy(alpha = 0.18f)
+                        )
                     )
                 )
-            )
-            .border(
-                width = 1.2.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.72f),
-                        Color.White.copy(alpha = 0.18f),
-                        Color.White.copy(alpha = 0.55f)
-                    )
-                ),
-                shape = shape
-            ),
-        content = content
-    )
+        )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .border(
+                    width = 1.2.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.72f),
+                            Color.White.copy(alpha = 0.18f),
+                            Color.White.copy(alpha = 0.55f)
+                        )
+                    ),
+                    shape = shape
+                )
+        )
+        Box(modifier = Modifier.matchParentSize(), content = content)
+    }
 }
 
 @Composable
