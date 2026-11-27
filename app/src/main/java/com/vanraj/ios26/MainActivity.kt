@@ -1,20 +1,31 @@
 package com.vanraj.ios26
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -23,6 +34,11 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -34,6 +50,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -67,6 +84,7 @@ fun LiquidGlassBox(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 28.dp,
     blurRadius: Float = 24f,
+    tintAlpha: Float = 0.22f,
     content: @Composable BoxScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
@@ -86,9 +104,9 @@ fun LiquidGlassBox(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.24f),
-                            Color.White.copy(alpha = 0.08f),
-                            Color.White.copy(alpha = 0.18f)
+                            Color.White.copy(alpha = tintAlpha + 0.06f),
+                            Color.White.copy(alpha = (tintAlpha * 0.45f).coerceAtLeast(0.05f)),
+                            Color.White.copy(alpha = tintAlpha)
                         )
                     )
                 )
@@ -100,9 +118,9 @@ fun LiquidGlassBox(
                     width = 1.2.dp,
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.72f),
-                            Color.White.copy(alpha = 0.18f),
-                            Color.White.copy(alpha = 0.55f)
+                            Color.White.copy(alpha = 0.75f),
+                            Color.White.copy(alpha = 0.20f),
+                            Color.White.copy(alpha = 0.58f)
                         )
                     ),
                     shape = shape
@@ -116,6 +134,7 @@ fun LiquidGlassBox(
 fun IOS26HomeRoot() {
     val context = LocalContext.current
     var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
+    var showControlCenter by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         apps = withContext(Dispatchers.IO) {
@@ -146,96 +165,375 @@ fun IOS26HomeRoot() {
     val timeStr = remember { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()) }
     val dateStr = remember { SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date()) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(126.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            LiquidGlassBox(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(16.dp),
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text("GUJARAT • IST", color = Color.White.copy(0.8f), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    Text(timeStr, color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold)
-                    Text(dateStr, color = Color.White.copy(0.9f), fontSize = 12.sp)
-                }
-            }
-            LiquidGlassBox(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(16.dp),
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text("Mehsana", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text("22°", color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Light)
-                    Text("Clear Sky", color = Color.White.copy(0.85f), fontSize = 11.sp)
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.weight(1f).fillMaxWidth()
-        ) { pageIdx ->
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(pages[pageIdx], key = { it.pkg }) { app ->
-                    AppIconTile(app = app, showLabel = true) {
-                        context.packageManager.getLaunchIntentForPackage(app.pkg)?.let {
-                            context.startActivity(it)
-                        }
-                    }
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            horizontalArrangement = Arrangement.Center
-        ) {
-            repeat(pages.size) { i ->
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 3.dp)
-                        .size(if (pagerState.currentPage == i) 7.dp else 5.dp)
-                        .clip(CircleShape)
-                        .background(if (pagerState.currentPage == i) Color.White else Color.White.copy(0.4f))
-                )
-            }
-        }
-
-        LiquidGlassBox(
-            modifier = Modifier.fillMaxWidth().height(84.dp),
-            cornerRadius = 30.dp
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(126.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                dockApps.forEach { app ->
-                    AppIconTile(app = app, showLabel = false) {
-                        context.packageManager.getLaunchIntentForPackage(app.pkg)?.let {
-                            context.startActivity(it)
+                LiquidGlassBox(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(16.dp),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text("GUJARAT • IST", color = Color.White.copy(0.8f), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(timeStr, color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold)
+                        Text(dateStr, color = Color.White.copy(0.9f), fontSize = 12.sp)
+                    }
+                }
+                LiquidGlassBox(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable { showControlCenter = true }
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(16.dp),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Control", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = "Control Center",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Text("22°", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Light)
+                        Text("Tap for Glass CC", color = Color.White.copy(0.85f), fontSize = 11.sp)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            ) { pageIdx ->
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(pages[pageIdx], key = { it.pkg }) { app ->
+                        AppIconTile(app = app, showLabel = true) {
+                            context.packageManager.getLaunchIntentForPackage(app.pkg)?.let {
+                                context.startActivity(it)
+                            }
                         }
                     }
                 }
             }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.Center
+            ) {
+                repeat(pages.size) { i ->
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 3.dp)
+                            .size(if (pagerState.currentPage == i) 7.dp else 5.dp)
+                            .clip(CircleShape)
+                            .background(if (pagerState.currentPage == i) Color.White else Color.White.copy(0.4f))
+                    )
+                }
+            }
+
+            LiquidGlassBox(
+                modifier = Modifier.fillMaxWidth().height(84.dp),
+                cornerRadius = 30.dp
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    dockApps.forEach { app ->
+                        AppIconTile(app = app, showLabel = false) {
+                            context.packageManager.getLaunchIntentForPackage(app.pkg)?.let {
+                                context.startActivity(it)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = showControlCenter,
+            enter = fadeIn() + slideInVertically(initialOffsetY = { -it / 2 }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { -it / 2 })
+        ) {
+            LiquidGlassControlCenter(
+                onDismiss = { showControlCenter = false }
+            )
+        }
+    }
+}
+
+@Composable
+fun LiquidGlassControlCenter(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    val maxVolume = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+
+    var torchOn by remember { mutableStateOf(false) }
+    var dndOn by remember { mutableStateOf(false) }
+    var volumeFraction by remember {
+        mutableStateOf(
+            audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume.toFloat()
+        )
+    }
+    var brightnessFraction by remember {
+        mutableStateOf(
+            runCatching {
+                Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f
+            }.getOrDefault(0.65f).coerceIn(0.05f, 1f)
+        )
+    }
+
+    fun toggleFlashlight(enable: Boolean) {
+        runCatching {
+            val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val cameraId = cameraManager.cameraIdList.firstOrNull { id ->
+                val characteristics = cameraManager.getCameraCharacteristics(id)
+                val lensFacing = characteristics.get(CameraCharacteristics.LENS_FACING)
+                val hasFlash = characteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                lensFacing == CameraCharacteristics.LENS_FACING_BACK && hasFlash
+            }
+            if (cameraId != null) {
+                cameraManager.setTorchMode(cameraId, enable)
+                torchOn = enable
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.35f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            )
+            .statusBarsPadding()
+            .padding(16.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Control Center",
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                LiquidGlassBox(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clickable { onDismiss() },
+                    cornerRadius = 19.dp,
+                    tintAlpha = 0.28f
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                LiquidGlassBox(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(126.dp)
+                        .clickable {
+                            context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        },
+                    tintAlpha = 0.26f
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(14.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Icon(Icons.Rounded.Wifi, contentDescription = "Wi-Fi", tint = Color(0xFF4EA8FF), modifier = Modifier.size(28.dp))
+                        Column {
+                            Text("Wi-Fi", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text("Settings", color = Color.White.copy(0.75f), fontSize = 11.sp)
+                        }
+                    }
+                }
+
+                LiquidGlassBox(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(126.dp)
+                        .clickable {
+                            context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        },
+                    tintAlpha = 0.26f
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(14.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Icon(Icons.Rounded.Bluetooth, contentDescription = "Bluetooth", tint = Color(0xFF64D2FF), modifier = Modifier.size(28.dp))
+                        Column {
+                            Text("Bluetooth", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text("Devices", color = Color.White.copy(0.75f), fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                ControlToggleTile(
+                    modifier = Modifier.weight(1f).height(92.dp),
+                    icon = Icons.Rounded.FlashlightOn,
+                    label = "Flashlight",
+                    active = torchOn,
+                    onClick = { toggleFlashlight(!torchOn) }
+                )
+                ControlToggleTile(
+                    modifier = Modifier.weight(1f).height(92.dp),
+                    icon = Icons.Rounded.DoNotDisturbOn,
+                    label = "Focus",
+                    active = dndOn,
+                    onClick = {
+                        dndOn = !dndOn
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                    }
+                )
+            }
+
+            LiquidGlassBox(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                cornerRadius = 24.dp,
+                tintAlpha = 0.24f
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.LightMode, contentDescription = "Brightness", tint = Color.White, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Brightness", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                    Slider(
+                        value = brightnessFraction,
+                        onValueChange = { newVal ->
+                            brightnessFraction = newVal
+                            runCatching {
+                                if (Settings.System.canWrite(context)) {
+                                    Settings.System.putInt(
+                                        context.contentResolver,
+                                        Settings.System.SCREEN_BRIGHTNESS,
+                                        (newVal * 255).toInt().coerceIn(1, 255)
+                                    )
+                                }
+                            }
+                        },
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = Color.White,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                        )
+                    )
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.VolumeUp, contentDescription = "Volume", tint = Color.White, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Media Volume", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                    Slider(
+                        value = volumeFraction,
+                        onValueChange = { newVal ->
+                            volumeFraction = newVal
+                            val targetVol = (newVal * maxVolume).toInt().coerceIn(0, maxVolume)
+                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
+                        },
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = Color.White,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ControlToggleTile(
+    modifier: Modifier = Modifier,
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    LiquidGlassBox(
+        modifier = modifier.clickable(onClick = onClick),
+        cornerRadius = 24.dp,
+        tintAlpha = if (active) 0.38f else 0.20f
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (active) Color(0xFFFFD60A) else Color.White,
+                modifier = Modifier.size(26.dp)
+            )
+            Text(
+                text = label,
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
