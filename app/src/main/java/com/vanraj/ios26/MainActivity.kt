@@ -240,6 +240,22 @@ fun Ios26LauncherApp() {
                     val next = !torchOn
                     if (toggleTorchSafe(context, next)) torchOn = next
                 },
+                onOpenCalc = {
+                    runCatching {
+                        val calcIntent = Intent(Intent.ACTION_MAIN).apply {
+                            addCategory(Intent.CATEGORY_APP_CALCULATOR)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(calcIntent)
+                    }
+                },
+                onOpenTimer = {
+                    runCatching {
+                        val timerIntent = Intent(android.provider.AlarmClock.ACTION_SET_TIMER)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(timerIntent)
+                    }
+                },
                 onUnlock = { showLock = false }
             )
         }
