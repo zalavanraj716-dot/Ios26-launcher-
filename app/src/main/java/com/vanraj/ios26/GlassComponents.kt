@@ -9,7 +9,7 @@ import android.os.BatteryManager
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -65,18 +64,13 @@ fun LiquidGlassSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    val tapMod = if (onClick != null || onLongClick != null) {
-        Modifier.pointerInput(onClick, onLongClick) {
-            detectTapGestures(
-                onTap = { onClick?.invoke() },
-                onLongPress = { onLongClick?.invoke() }
-            )
-        }
+    val clickModifier = if (onClick != null) {
+        Modifier.clickable(onClick = onClick)
     } else {
         Modifier
     }
 
-    Box(modifier = modifier.clip(shape).then(tapMod)) {
+    Box(modifier = modifier.clip(shape).then(clickModifier)) {
         if (activeWhite) {
             Box(
                 modifier = Modifier
