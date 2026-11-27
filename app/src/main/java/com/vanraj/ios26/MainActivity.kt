@@ -12,6 +12,7 @@ import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -59,6 +60,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.*
@@ -130,11 +132,39 @@ fun LiquidGlassBox(
     }
 }
 
+fun toggleSystemFlashlight(context: Context, enable: Boolean): Boolean {
+    return runCatching {
+        val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val cameraId = cameraManager.cameraIdList.firstOrNull { id ->
+            val characteristics = cameraManager.getCameraCharacteristics(id)
+            val lensFacing = characteristics.get(CameraCharacteristics.LENS_FACING)
+            val hasFlash = characteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            lensFacing == CameraCharacteristics.LENS_FACING_BACK && hasFlash
+        }
+        if (cameraId != null) {
+            cameraManager.setTorchMode(cameraId, enable)
+            true
+        } else {
+            false
+        }
+    }.getOrDefault(false)
+}
+
 @Composable
 fun IOS26HomeRoot() {
     val context = LocalContext.current
     var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
     var showControlCenter by remember { mutableStateOf(false) }
+    var showLockScreen by remember { mutableStateOf(false) }
+    var torchOn by remember { mutableStateOf(false) }
+
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMillis = System.currentTimeMillis()
+            delay(15_000L)
+        }
+    }
 
     LaunchedEffect(Unit) {
         apps = withContext(Dispatchers.IO) {
@@ -162,8 +192,9 @@ fun IOS26HomeRoot() {
     }
     val pagerState = rememberPagerState(pageCount = { pages.size })
 
-    val timeStr = remember { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()) }
-    val dateStr = remember { SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date()) }
+    val currentDate = remember(nowMillis) { Date(nowMillis) }
+    val timeStr = remember(nowMillis) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(currentDate) }
+    val dateStr = remember(nowMillis) { SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(currentDate) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -180,12 +211,17 @@ fun IOS26HomeRoot() {
                     .height(126.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                LiquidGlassBox(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                LiquidGlassBox(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable { showLockScreen = true }
+                ) {
                     Column(
                         modifier = Modifier.fillMaxSize().padding(16.dp),
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Text("GUJARAT • IST", color = Color.White.copy(0.8f), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text("LOCK SCREEN", color = Color.White.copy(0.8f), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         Text(timeStr, color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold)
                         Text(dateStr, color = Color.White.copy(0.9f), fontSize = 12.sp)
                     }
@@ -277,11 +313,44 @@ fun IOS26HomeRoot() {
         }
 
         AnimatedVisibility(
+            visible = showLockScreen,
+            enter = fadeIn() + slideInVertically(initialOffsetY = { it / 4 }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { -it / 3 })
+        ) {
+            TallClockLockScreen(
+                nowMillis = nowMillis,
+                torchOn = torchOn,
+                onToggleTorch = {
+                    val nextState = !torchOn
+                    if (toggleSystemFlashlight(context, nextState)) {
+                        torchOn = nextState
+                    }
+                },
+                onOpenCamera = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                },
+                onUnlock = { showLockScreen = false }
+            )
+        }
+
+        AnimatedVisibility(
             visible = showControlCenter,
             enter = fadeIn() + slideInVertically(initialOffsetY = { -it / 2 }),
             exit = fadeOut() + slideOutVertically(targetOffsetY = { -it / 2 })
         ) {
             LiquidGlassControlCenter(
+                torchOn = torchOn,
+                onToggleTorch = {
+                    val nextState = !torchOn
+                    if (toggleSystemFlashlight(context, nextState)) {
+                        torchOn = nextState
+                    }
+                },
                 onDismiss = { showControlCenter = false }
             )
         }
@@ -289,12 +358,169 @@ fun IOS26HomeRoot() {
 }
 
 @Composable
-fun LiquidGlassControlCenter(onDismiss: () -> Unit) {
+fun TallClockLockScreen(
+    nowMillis: Long,
+    torchOn: Boolean,
+    onToggleTorch: () -> Unit,
+    onOpenCamera: () -> Unit,
+    onUnlock: () -> Unit
+) {
+    val dateObj = remember(nowMillis) { Date(nowMillis) }
+    val dayDateStr = remember(nowMillis) { SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(dateObj) }
+    val hourStr = remember(nowMillis) { SimpleDateFormat("HH", Locale.getDefault()).format(dateObj) }
+    val minStr = remember(nowMillis) { SimpleDateFormat("mm", Locale.getDefault()).format(dateObj) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF0A1224).copy(alpha = 0.88f),
+                        Color(0xFF14284B).copy(alpha = 0.82f),
+                        Color(0xFF090D16).copy(alpha = 0.92f)
+                    )
+                )
+            )
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 18.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(top = 18.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = "Locked",
+                    tint = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = dayDateStr,
+                    color = Color.White.copy(alpha = 0.92f),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = hourStr,
+                        color = Color.White,
+                        fontSize = 112.sp,
+                        lineHeight = 104.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = minStr,
+                        color = Color.White.copy(alpha = 0.95f),
+                        fontSize = 112.sp,
+                        lineHeight = 104.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LiquidGlassBox(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clickable(onClick = onToggleTorch),
+                        cornerRadius = 27.dp,
+                        tintAlpha = if (torchOn) 0.42f else 0.24f
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.FlashlightOn,
+                                contentDescription = "Flashlight",
+                                tint = if (torchOn) Color(0xFFFFD60A) else Color.White,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+
+                    LiquidGlassBox(
+                        modifier = Modifier
+                            .height(44.dp)
+                            .clickable(onClick = onUnlock),
+                        cornerRadius = 22.dp,
+                        tintAlpha = 0.24f
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LockOpen,
+                                contentDescription = "Unlock",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Tap to Unlock",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    LiquidGlassBox(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clickable(onClick = onOpenCamera),
+                        cornerRadius = 27.dp,
+                        tintAlpha = 0.24f
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoCamera,
+                                contentDescription = "Camera",
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .width(136.dp)
+                        .height(5.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.85f))
+                        .clickable(onClick = onUnlock)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun LiquidGlassControlCenter(
+    torchOn: Boolean,
+    onToggleTorch: () -> Unit,
+    onDismiss: () -> Unit
+) {
     val context = LocalContext.current
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val maxVolume = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
 
-    var torchOn by remember { mutableStateOf(false) }
     var dndOn by remember { mutableStateOf(false) }
     var volumeFraction by remember {
         mutableStateOf(
@@ -307,22 +533,6 @@ fun LiquidGlassControlCenter(onDismiss: () -> Unit) {
                 Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f
             }.getOrDefault(0.65f).coerceIn(0.05f, 1f)
         )
-    }
-
-    fun toggleFlashlight(enable: Boolean) {
-        runCatching {
-            val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-            val cameraId = cameraManager.cameraIdList.firstOrNull { id ->
-                val characteristics = cameraManager.getCameraCharacteristics(id)
-                val lensFacing = characteristics.get(CameraCharacteristics.LENS_FACING)
-                val hasFlash = characteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-                lensFacing == CameraCharacteristics.LENS_FACING_BACK && hasFlash
-            }
-            if (cameraId != null) {
-                cameraManager.setTorchMode(cameraId, enable)
-                torchOn = enable
-            }
-        }
     }
 
     Box(
@@ -427,7 +637,7 @@ fun LiquidGlassControlCenter(onDismiss: () -> Unit) {
                     icon = Icons.Rounded.FlashlightOn,
                     label = "Flashlight",
                     active = torchOn,
-                    onClick = { toggleFlashlight(!torchOn) }
+                    onClick = onToggleTorch
                 )
                 ControlToggleTile(
                     modifier = Modifier.weight(1f).height(92.dp),
