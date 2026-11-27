@@ -333,7 +333,7 @@ fun LiquidGlassControlCenter(torchOn: Boolean, onToggleTorch: () -> Unit, onDism
     fun openWirelessPanel(isWifi: Boolean) {
         runCatching {
             val act = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                if (isWifi) Settings.Panel.ACTION_WIFI else Settings.Panel.ACTION_BLUETOOTH
+                if (isWifi) Settings.Panel.ACTION_WIFI else Settings.ACTION_BLUETOOTH_SETTINGS
             } else {
                 if (isWifi) Settings.ACTION_WIFI_SETTINGS else Settings.ACTION_BLUETOOTH_SETTINGS
             }
