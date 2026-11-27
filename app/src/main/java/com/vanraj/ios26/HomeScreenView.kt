@@ -398,7 +398,8 @@ private fun TodayGlassPage(
                 cornerRadius = 26.dp,
                 glassAlpha = lockState.glassAlpha,
                 blurRadius = lockState.blurRadius,
-                borderAlpha = lockState.borderAlpha
+                borderAlpha = lockState.borderAlpha,
+                onClick = onOpenControlCenter
             ) {
                 Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
                     Text("BATTERY", color = Color.White.copy(0.75f), fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -411,7 +412,8 @@ private fun TodayGlassPage(
                 cornerRadius = 26.dp,
                 glassAlpha = lockState.glassAlpha,
                 blurRadius = lockState.blurRadius,
-                borderAlpha = lockState.borderAlpha
+                borderAlpha = lockState.borderAlpha,
+                onClick = onOpenLockScreen
             ) {
                 Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
                     Text("GUJARAT • IST", color = Color.White.copy(0.75f), fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -426,7 +428,8 @@ private fun TodayGlassPage(
             cornerRadius = 26.dp,
             glassAlpha = lockState.glassAlpha,
             blurRadius = lockState.blurRadius,
-            borderAlpha = lockState.borderAlpha
+            borderAlpha = lockState.borderAlpha,
+            onClick = { showSearch = true }
         ) {
             Row(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),

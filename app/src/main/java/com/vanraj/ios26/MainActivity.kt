@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
 fun Ios26LauncherRoot() {
     val context = LocalContext.current
     var apps by remember { mutableStateOf<List<HomeAppItem>>(emptyList()) }
-    var showLock by remember { mutableStateOf(false) }
+    var showLock by remember { mutableStateOf(true) }
     var showCc by remember { mutableStateOf(false) }
     var torchOn by remember { mutableStateOf(false) }
     var lockState by remember { mutableStateOf(LockCustomState(clockScaleY = 1.42f)) }
