@@ -544,7 +544,8 @@ private fun FolderGlassTile(
             cornerRadius = 18.dp,
             glassAlpha = lockState.glassAlpha,
             blurRadius = lockState.blurRadius,
-            borderAlpha = lockState.borderAlpha
+            borderAlpha = lockState.borderAlpha,
+            onClick = onClick
         ) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(6.dp),
