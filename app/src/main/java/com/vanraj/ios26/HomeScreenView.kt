@@ -91,7 +91,7 @@ fun HomeScreenView(
 
     LaunchedEffect(pagerState.currentPage, showSearch, showStudio, activeFolder, widgetModalOpen) {
         onBackdropBlurRequested(
-            pagerState.currentPage == 0 || showSearch || showStudio || activeFolder != null || widgetModalOpen
+            pagerState.currentPage == 0 || showSearch || showStudio || activeFolder != null || widgetModalOpen || widgetModalOpen
         )
     }
 
