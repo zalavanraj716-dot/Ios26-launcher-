@@ -60,15 +60,7 @@ fun TallClockLockView(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF071121),
-                        Color(0xFF102A43),
-                        Color(0xFF060911)
-                    )
-                )
-            )
+            .background(Color.Black.copy(alpha = (lockState.wallpaperDimAlpha + 0.06f).coerceIn(0.05f, 0.72f)))
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 12.dp)
@@ -162,6 +154,12 @@ fun TallClockLockView(
                             value = lockState.clockScaleY,
                             onValueChange = { onUpdateLockState(lockState.copy(clockScaleY = it.coerceIn(0.9f, 1.55f))) },
                             valueRange = 0.9f..1.55f
+                        )
+                        Text("Wallpaper Darkness", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Slider(
+                            value = lockState.wallpaperDimAlpha,
+                            onValueChange = { onUpdateLockState(lockState.copy(wallpaperDimAlpha = it.coerceIn(0f, 0.65f))) },
+                            valueRange = 0f..0.65f
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),

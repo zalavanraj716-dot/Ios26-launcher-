@@ -1,12 +1,17 @@
 package com.vanraj.ios26
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +27,7 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 data class LockCustomState(
     val clockScaleY: Float = 1.42f,
@@ -31,7 +37,8 @@ data class LockCustomState(
     val borderAlpha: Float = 0.55f,
     val leftAction: String = "torch",
     val rightAction: String = "camera",
-    val showWidgets: Boolean = true
+    val showWidgets: Boolean = true,
+    val wallpaperDimAlpha: Float = 0.14f
 )
 
 fun readBatteryLevel(context: Context): Int {
@@ -51,6 +58,72 @@ fun toggleTorchSafe(context: Context, enable: Boolean): Boolean = runCatching {
     true
 }.getOrDefault(false)
 
+object SystemBrightnessHelper {
+    fun canWriteSettings(context: Context): Boolean = Settings.System.canWrite(context)
+
+    fun openWriteSettingsPage(context: Context) {
+        runCatching {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                Uri.parse("package:${context.packageName}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    fun getCurrentBrightness(context: Context): Float {
+        return runCatching {
+            val value = Settings.System.getInt(
+                context.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS,
+                128
+            )
+            (value / 255f).coerceIn(0.05f, 1f)
+        }.getOrDefault(0.5f)
+    }
+
+    fun setBrightness(context: Context, fraction: Float) {
+        val clamped = fraction.coerceIn(0.02f, 1f)
+        (context as? Activity)?.window?.let { win ->
+            val lp = win.attributes
+            lp.screenBrightness = clamped
+            win.attributes = lp
+        }
+        if (Settings.System.canWrite(context)) {
+            runCatching {
+                Settings.System.putInt(
+                    context.contentResolver,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                )
+                Settings.System.putInt(
+                    context.contentResolver,
+                    Settings.System.SCREEN_BRIGHTNESS,
+                    (clamped * 255f).roundToInt().coerceIn(5, 255)
+                )
+            }
+        }
+    }
+}
+
+object SystemVolumeHelper {
+    fun getCurrentVolume(context: Context): Float {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val cur = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        return (cur.toFloat() / max.toFloat()).coerceIn(0f, 1f)
+    }
+
+    fun setVolume(context: Context, fraction: Float) {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val target = (fraction.coerceIn(0f, 1f) * max).roundToInt().coerceIn(0, max)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+    }
+}
+
 @Composable
 fun LiquidGlassSurface(
     modifier: Modifier = Modifier,
@@ -64,11 +137,7 @@ fun LiquidGlassSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    val clickMod = if (onClick != null) {
-        Modifier.clickable(onClick = onClick)
-    } else {
-        Modifier
-    }
+    val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
 
     Box(modifier = modifier.clip(shape).then(clickMod)) {
         if (activeWhite) {
