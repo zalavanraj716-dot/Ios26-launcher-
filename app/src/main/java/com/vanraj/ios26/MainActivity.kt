@@ -108,8 +108,8 @@ fun Ios26LauncherRoot() {
         ) {
             AnimatedVisibility(
                 visible = !showLock,
-                enter = fadeIn(tween(220)) + scaleIn(0.94f, spring(0.86f, Spring.StiffnessMediumLow)),
-                exit = fadeOut(tween(180)) + scaleOut(0.96f, tween(180))
+                enter = fadeIn(tween(220)) + scaleIn(animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.94f),
+                exit = fadeOut(tween(180)) + scaleOut(animationSpec = tween(180), targetScale = 0.96f)
             ) {
                 Box(
                     modifier = Modifier
@@ -196,8 +196,8 @@ fun Ios26LauncherRoot() {
 
             AnimatedVisibility(
                 visible = showCc,
-                enter = slideInVertically(spring(0.86f, Spring.StiffnessMediumLow)) { -it / 4 } + scaleIn(0.94f, spring(0.86f, Spring.StiffnessMediumLow)) + fadeIn(tween(180)),
-                exit = slideOutVertically(tween(200)) { -it / 4 } + scaleOut(0.95f, tween(200)) + fadeOut(tween(160))
+                enter = slideInVertically(spring(0.86f, Spring.StiffnessMediumLow)) { -it / 4 } + scaleIn(animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.94f) + fadeIn(tween(180)),
+                exit = slideOutVertically(tween(200)) { -it / 4 } + scaleOut(animationSpec = tween(200), targetScale = 0.95f) + fadeOut(tween(160))
             ) {
                 ControlCenterView(
                     lockState = lockState,
