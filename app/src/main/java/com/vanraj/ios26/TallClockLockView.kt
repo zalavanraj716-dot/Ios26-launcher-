@@ -56,6 +56,7 @@ fun TallClockLockView(
     val topDate = remember(nowMillis) { SimpleDateFormat("EEE MMM d", Locale.getDefault()).format(dateObj) }
     val subDate = remember(nowMillis) { SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(dateObj) }
     val hhmm = remember(nowMillis) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(dateObj) }
+    val clockFont = rememberIosClockFont()
 
     Box(
         modifier = Modifier
@@ -123,6 +124,7 @@ fun TallClockLockView(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = hhmm,
+                    fontFamily = clockFont,
                     color = Color.White.copy(alpha = 0.90f),
                     fontSize = 118.sp,
                     lineHeight = 110.sp,

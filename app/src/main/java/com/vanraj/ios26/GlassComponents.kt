@@ -195,3 +195,16 @@ fun LiquidGlassSurface(
         content()
     }
 }
+
+
+@Composable
+fun rememberIosClockFont(): androidx.compose.ui.text.font.FontFamily {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return androidx.compose.runtime.remember(context) {
+        runCatching {
+            androidx.compose.ui.text.font.FontFamily(
+                android.graphics.Typeface.createFromAsset(context.assets, "fonts/Number.otf")
+            )
+        }.getOrDefault(androidx.compose.ui.text.font.FontFamily.Default)
+    }
+}
