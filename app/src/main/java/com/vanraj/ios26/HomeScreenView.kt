@@ -56,6 +56,7 @@ fun HomeScreenView(
     var searchQuery by remember { mutableStateOf("") }
     var showSearch by remember { mutableStateOf(false) }
     var showStudio by remember { mutableStateOf(false) }
+    var widgetModalOpen by remember { mutableStateOf(false) }
     var activeFolder by remember { mutableStateOf<AppFolderEntry?>(null) }
     var batteryPct by remember { mutableIntStateOf(readBatteryLevel(context)) }
     val timeStr = remember { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()) }
@@ -88,16 +89,16 @@ fun HomeScreenView(
     val totalPages = 1 + homePages.size + 1
     val pagerState = rememberPagerState(initialPage = 1.coerceAtMost(totalPages - 1), pageCount = { totalPages })
 
-    LaunchedEffect(pagerState.currentPage, showSearch, showStudio, activeFolder) {
+    LaunchedEffect(pagerState.currentPage, showSearch, showStudio, activeFolder, widgetModalOpen) {
         onBackdropBlurRequested(
-            pagerState.currentPage == 0 || showSearch || showStudio || activeFolder != null
+            pagerState.currentPage == 0 || showSearch || showStudio || activeFolder != null || widgetModalOpen
         )
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .blur(if (showSearch || showStudio || activeFolder != null) lockState.backdropBlurDp.coerceIn(0f, 40f).dp else 0.dp)
+            .blur(if (showSearch || showStudio || activeFolder != null || widgetModalOpen) lockState.backdropBlurDp.coerceIn(0f, 40f).dp else 0.dp)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -156,16 +157,17 @@ fun HomeScreenView(
         ) { page ->
             when {
                 page == 0 -> {
-                    TodayGlassPage(
+                    IosTodayWidgetPage(
                         timeStr = timeStr,
                         dateStr = dateStr,
                         batteryPct = batteryPct,
                         suggestions = apps.take(8),
                         lockState = lockState,
-                        context = context,
+                        onUpdateLockState = onUpdateLockState,
                         onOpenLockScreen = onOpenLockScreen,
                         onOpenControlCenter = onOpenControlCenter,
-                        onOpenSearch = { showSearch = true }
+                        onOpenSearch = { showSearch = true },
+                        onWidgetModalChanged = { widgetModalOpen = it }
                     )
                 }
                 page in 1..homePages.size -> {

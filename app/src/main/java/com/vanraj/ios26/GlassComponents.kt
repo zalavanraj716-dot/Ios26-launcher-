@@ -211,3 +211,29 @@ fun LiquidGlassSurface(
         content()
     }
 }
+
+
+@Composable
+fun rememberIosNumberCornerFont(): androidx.compose.ui.text.font.FontFamily {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return androidx.compose.runtime.remember(context) {
+        runCatching {
+            androidx.compose.ui.text.font.FontFamily(
+                android.graphics.Typeface.createFromAsset(context.assets, "fonts/NumberCorner.otf")
+            )
+        }.getOrDefault(androidx.compose.ui.text.font.FontFamily.Default)
+    }
+}
+
+@Composable
+fun rememberIosTextFont(semiBold: Boolean = false): androidx.compose.ui.text.font.FontFamily {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val file = if (semiBold) "fonts/TextSemiBold.ttf" else "fonts/TextMedium.otf"
+    return androidx.compose.runtime.remember(context, file) {
+        runCatching {
+            androidx.compose.ui.text.font.FontFamily(
+                android.graphics.Typeface.createFromAsset(context.assets, file)
+            )
+        }.getOrDefault(androidx.compose.ui.text.font.FontFamily.Default)
+    }
+}
