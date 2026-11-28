@@ -8,6 +8,8 @@ import android.os.Build
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.Settings
+import android.view.KeyEvent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -29,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -38,11 +41,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private fun isWifiOn(context: Context): Boolean = runCatching {
     (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).isWifiEnabled
@@ -67,10 +71,13 @@ fun ControlCenterView(
     onUpdateLockState: (LockCustomState) -> Unit = {},
     torchOn: Boolean,
     onToggleTorch: () -> Unit,
+    progress: Float = 1f,
+    overscrollPx: Float = 0f,
+    onSwipeProgressDrag: (Float) -> Unit = {},
+    onSwipeProgressEnd: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val density = LocalDensity.current
     val iosSemiFont = rememberIosTextFont(semiBold = true)
 
     var showGlassAdjust by remember { mutableStateOf(false) }
@@ -83,30 +90,34 @@ fun ControlCenterView(
     var rotationLockOn by remember { mutableStateOf(true) }
     var silentOn by remember { mutableStateOf(false) }
     var focusOn by remember { mutableStateOf(false) }
-    var isPlaying by remember { mutableStateOf(false) }
+    var isPlaying by remember { mutableStateOf(SystemMediaHelper.isMusicActive(context)) }
 
     var brightness by remember { mutableFloatStateOf(SystemBrightnessHelper.getCurrentBrightness(context)) }
     var volume by remember { mutableFloatStateOf(SystemVolumeHelper.getCurrentVolume(context)) }
 
-    var dismissDragY by remember { mutableFloatStateOf(0f) }
-    val dismissThresholdPx = with(density) { 80.dp.toPx() }
-    val smoothDragY by animateFloatAsState(
-        targetValue = dismissDragY,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
-        label = "ccDismissY"
-    )
+    LaunchedEffect(Unit) {
+        while (true) {
+            isPlaying = SystemMediaHelper.isMusicActive(context)
+            delay(1500L)
+        }
+    }
 
     val fillAlpha = lockState.glassAlpha.coerceIn(0.08f, 0.45f)
     val borderAlpha = lockState.borderAlpha.coerceIn(0.15f, 0.90f)
     val waterdrop = lockState.waterdropIntensity.coerceIn(0f, 1f)
+    val p = progress.coerceIn(0f, 1f)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = (lockState.wallpaperDimAlpha + 0.10f).coerceIn(0.06f, 0.56f)))
+            .background(Color.Black.copy(alpha = ((lockState.wallpaperDimAlpha + 0.12f) * p).coerceIn(0f, 0.56f)))
             .graphicsLayer {
-                translationY = smoothDragY
-                alpha = 1f - (-smoothDragY / (dismissThresholdPx * 2f)).coerceIn(0f, 0.5f)
+                alpha = p
+                translationY = -(1f - p) * 140f + overscrollPx * 0.45f
+                val baseScale = 0.91f + 0.09f * p
+                val rubberStretch = (overscrollPx / 1500f).coerceIn(-0.04f, 0.07f)
+                scaleX = baseScale - rubberStretch * 0.35f
+                scaleY = baseScale + rubberStretch
             }
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -115,7 +126,16 @@ fun ControlCenterView(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 18.dp, end = 26.dp, top = 8.dp, bottom = 52.dp),
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onDragEnd = { onSwipeProgressEnd() },
+                        onDragCancel = { onSwipeProgressEnd() },
+                        onVerticalDrag = { _, dragAmount ->
+                            onSwipeProgressDrag(dragAmount)
+                        }
+                    )
+                }
+                .padding(start = 18.dp, end = 26.dp, top = 8.dp, bottom = 58.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -131,14 +151,18 @@ fun ControlCenterView(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .waterdropGlass(24.dp, fillAlpha + 0.06f, borderAlpha, waterdrop, Color.Black.copy(alpha = 0.35f))
+                        .waterdropGlass(24.dp, fillAlpha + 0.06f, borderAlpha, waterdrop, Color.Black.copy(alpha = 0.38f))
                         .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
+                    Text("App Icon Size: ${lockState.iconSizeDp.toInt()}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Slider(lockState.iconSizeDp, { onUpdateLockState(lockState.copy(iconSizeDp = it.coerceIn(44f, 72f))) }, valueRange = 44f..72f)
                     Text("Waterdrop Glass Effect: ${(lockState.waterdropIntensity * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Slider(lockState.waterdropIntensity, { onUpdateLockState(lockState.copy(waterdropIntensity = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
                     Text("Background Blur: ${lockState.backdropBlurDp.toInt()}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Slider(lockState.backdropBlurDp, { onUpdateLockState(lockState.copy(backdropBlurDp = it.coerceIn(0f, 40f))) }, valueRange = 0f..40f)
+                    Text("Widget Card Blur: ${lockState.widgetBlurDp.toInt()}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Slider(lockState.widgetBlurDp, { onUpdateLockState(lockState.copy(widgetBlurDp = it.coerceIn(0f, 36f))) }, valueRange = 0f..36f)
                     Text("Glass Transparency: ${(lockState.glassAlpha * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Slider(lockState.glassAlpha, { onUpdateLockState(lockState.copy(glassAlpha = it.coerceIn(0.06f, 0.45f))) }, valueRange = 0.06f..0.45f)
                     Text("Border Glow: ${(lockState.borderAlpha * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -148,6 +172,7 @@ fun ControlCenterView(
                 }
             }
 
+            // Row 1: Connectivity + Real Music Player Card
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Column(
                     modifier = Modifier.weight(1f).aspectRatio(1f).waterdropGlass(28.dp, fillAlpha, borderAlpha, waterdrop).padding(12.dp),
@@ -186,25 +211,85 @@ fun ControlCenterView(
                     }
                 }
 
+                // Real Music Player Card
                 Column(
-                    modifier = Modifier.weight(1f).aspectRatio(1f).waterdropGlass(28.dp, fillAlpha, borderAlpha, waterdrop).padding(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .aspectRatio(1f)
+                        .waterdropGlass(28.dp, fillAlpha, borderAlpha, waterdrop)
+                        .clickable { SystemMediaHelper.openMusicApp(context) }
+                        .padding(14.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-                        Box(modifier = Modifier.size(48.dp).waterdropGlass(14.dp, fillAlpha + 0.04f, borderAlpha * 0.7f, waterdrop))
-                        Box(modifier = Modifier.size(30.dp).waterdropGlass(15.dp, fillAlpha + 0.04f, borderAlpha * 0.7f, waterdrop), contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        if (isPlaying) listOf(Color(0xFFFA2D48), Color(0xFFFF6A88))
+                                        else listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.10f))
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("♫", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Box(
+                            modifier = Modifier.size(30.dp).waterdropGlass(15.dp, fillAlpha + 0.04f, borderAlpha * 0.7f, waterdrop),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Canvas(modifier = Modifier.size(15.dp)) { drawAntennaIcon(Color.White) }
                         }
                     }
-                    Text(if (isPlaying) "Playing Music" else "Not Playing", color = Color.White.copy(alpha = 0.92f), fontSize = 14.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Column {
+                        Text(
+                            text = if (isPlaying) "Now Playing" else "Music",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontFamily = iosSemiFont,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = if (isPlaying) "Active Audio" else "Tap to play",
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 11.sp,
+                            maxLines = 1
+                        )
+                    }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("◀◀", color = Color.White.copy(alpha = 0.82f), fontSize = 14.sp, modifier = Modifier.clickable { })
-                        Text(if (isPlaying) "❚❚" else "▶", color = Color.White, fontSize = 20.sp, modifier = Modifier.clickable { isPlaying = !isPlaying })
-                        Text("▶▶", color = Color.White.copy(alpha = 0.82f), fontSize = 14.sp, modifier = Modifier.clickable { })
+                        Text(
+                            text = "◀◀",
+                            color = Color.White.copy(alpha = 0.88f),
+                            fontSize = 14.sp,
+                            modifier = Modifier.clickable {
+                                SystemMediaHelper.sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                            }.padding(4.dp)
+                        )
+                        Text(
+                            text = if (isPlaying) "❚❚" else "▶",
+                            color = Color.White,
+                            fontSize = 22.sp,
+                            modifier = Modifier.clickable {
+                                SystemMediaHelper.sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+                                isPlaying = !isPlaying
+                            }.padding(4.dp)
+                        )
+                        Text(
+                            text = "▶▶",
+                            color = Color.White.copy(alpha = 0.88f),
+                            fontSize = 14.sp,
+                            modifier = Modifier.clickable {
+                                SystemMediaHelper.sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_NEXT)
+                            }.padding(4.dp)
+                        )
                     }
                 }
             }
 
+            // Row 2: Rotation, Silent, Focus + Rubber-Band Brightness & Volume Sliders
             Row(modifier = Modifier.fillMaxWidth().height(152.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -233,7 +318,7 @@ fun ControlCenterView(
                 }
 
                 Row(modifier = Modifier.weight(1f).fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    VerticalGlassSlider(
+                    RubberBandVerticalSlider(
                         value = brightness,
                         onValueChange = { newVal ->
                             brightness = newVal
@@ -247,7 +332,7 @@ fun ControlCenterView(
                         modifier = Modifier.weight(1f).fillMaxHeight()
                     ) { Canvas(modifier = Modifier.size(24.dp)) { drawSunIcon(Color(0xFFFFCC00)) } }
 
-                    VerticalGlassSlider(
+                    RubberBandVerticalSlider(
                         value = volume,
                         onValueChange = { newVal -> volume = newVal; SystemVolumeHelper.setVolume(context, newVal) },
                         fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop,
@@ -256,6 +341,7 @@ fun ControlCenterView(
                 }
             }
 
+            // Row 3 & Row 4: Utility Waterdrop Circles
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 GlassCircleTile(Modifier.weight(1f), torchOn, Color(0xFF0A84FF).copy(alpha = 0.55f), fillAlpha, borderAlpha, waterdrop, onToggleTorch) {
                     Canvas(modifier = Modifier.size(26.dp)) { drawFlashlightIcon(Color.White) }
@@ -292,33 +378,76 @@ fun ControlCenterView(
             Canvas(modifier = Modifier.size(12.dp)) { drawAntennaIcon(Color.White.copy(alpha = 0.55f)) }
         }
 
+        // Progressive Swipe-Up Home Handle
         Box(
             modifier = Modifier
-                .align(Alignment.BottomCenter).fillMaxWidth().height(48.dp)
+                .align(Alignment.BottomCenter).fillMaxWidth().height(54.dp)
                 .pointerInput(Unit) {
                     detectVerticalDragGestures(
-                        onDragEnd = { if (-dismissDragY > dismissThresholdPx) onDismiss(); dismissDragY = 0f },
-                        onDragCancel = { dismissDragY = 0f },
-                        onVerticalDrag = { change, dragAmount -> change.consume(); dismissDragY = (dismissDragY + dragAmount).coerceAtMost(0f) }
+                        onDragEnd = { onSwipeProgressEnd() },
+                        onDragCancel = { onSwipeProgressEnd() },
+                        onVerticalDrag = { change, dragAmount ->
+                            change.consume()
+                            onSwipeProgressDrag(dragAmount)
+                        }
                     )
                 }
                 .clickable { onDismiss() },
             contentAlignment = Alignment.Center
         ) {
-            Box(modifier = Modifier.width(126.dp).height(5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.82f)))
+            Box(modifier = Modifier.width(128.dp).height(5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.85f)))
         }
     }
 }
 
 @Composable
-private fun VerticalGlassSlider(value: Float, onValueChange: (Float) -> Unit, fillAlpha: Float, borderAlpha: Float, waterdrop: Float, modifier: Modifier = Modifier, icon: @Composable () -> Unit) {
+private fun RubberBandVerticalSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    fillAlpha: Float,
+    borderAlpha: Float,
+    waterdrop: Float,
+    modifier: Modifier = Modifier,
+    icon: @Composable () -> Unit
+) {
+    val scope = rememberCoroutineScope()
     var heightPx by remember { mutableIntStateOf(1) }
+    val stretchAnim = remember { Animatable(0f) }
+
     Box(
         modifier = modifier
+            .graphicsLayer {
+                val s = stretchAnim.value
+                scaleY = 1f + kotlin.math.abs(s) * 0.08f
+                scaleX = 1f - kotlin.math.abs(s) * 0.045f
+                translationY = -s * 14f
+            }
             .waterdropGlass(28.dp, fillAlpha, borderAlpha, waterdrop)
             .onSizeChanged { heightPx = it.height.coerceAtLeast(1) }
-            .pointerInput(Unit) { detectTapGestures { offset -> onValueChange(1f - (offset.y / heightPx.toFloat()).coerceIn(0f, 1f)) } }
-            .pointerInput(Unit) { detectVerticalDragGestures { change, _ -> change.consume(); onValueChange(1f - (change.position.y / heightPx.toFloat()).coerceIn(0f, 1f)) } },
+            .pointerInput(Unit) {
+                detectTapGestures { offset -> onValueChange(1f - (offset.y / heightPx.toFloat()).coerceIn(0f, 1f)) }
+            }
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragEnd = {
+                        scope.launch { stretchAnim.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium)) }
+                    },
+                    onDragCancel = {
+                        scope.launch { stretchAnim.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium)) }
+                    },
+                    onVerticalDrag = { change, _ ->
+                        change.consume()
+                        val raw = 1f - (change.position.y / heightPx.toFloat())
+                        onValueChange(raw.coerceIn(0f, 1f))
+                        val over = when {
+                            raw > 1f -> rubberBandOffset(raw - 1f, 1f)
+                            raw < 0f -> rubberBandOffset(raw, 1f)
+                            else -> 0f
+                        }
+                        scope.launch { stretchAnim.snapTo(over) }
+                    }
+                )
+            },
         contentAlignment = Alignment.BottomCenter
     ) {
         Box(modifier = Modifier.fillMaxWidth().fillMaxHeight(value.coerceIn(0.05f, 1f)).background(Color.White.copy(alpha = 0.90f)))
@@ -328,7 +457,7 @@ private fun VerticalGlassSlider(value: Float, onValueChange: (Float) -> Unit, fi
 
 @Composable
 private fun GlassCircleTile(modifier: Modifier = Modifier, active: Boolean = false, activeTint: Color = Color(0xFF0A84FF).copy(alpha = 0.55f), fillAlpha: Float = 0.16f, borderAlpha: Float = 0.35f, waterdrop: Float = 0.78f, onClick: () -> Unit, content: @Composable () -> Unit) {
-    val scale by animateFloatAsState(if (active) 1.04f else 1f, spring(0.55f, Spring.StiffnessMedium), label = "tileBounce")
+    val scale by animateFloatAsState(if (active) 1.06f else 1f, spring(dampingRatio = 0.48f, stiffness = Spring.StiffnessMedium), label = "tileBounce")
     Box(
         modifier = modifier.aspectRatio(1f).graphicsLayer { scaleX = scale; scaleY = scale }
             .waterdropGlass(100.dp, fillAlpha, borderAlpha, waterdrop, if (active) activeTint else Color.Transparent)
@@ -344,7 +473,7 @@ private fun GlassCircleButton(size: Dp, fillAlpha: Float, borderAlpha: Float, wa
 
 @Composable
 private fun ToggleCircle(active: Boolean, activeColor: Color, waterdrop: Float, onClick: () -> Unit, content: @Composable () -> Unit) {
-    val scale by animateFloatAsState(if (active) 1.05f else 1f, spring(0.55f, Spring.StiffnessMedium), label = "toggleBounce")
+    val scale by animateFloatAsState(if (active) 1.07f else 1f, spring(dampingRatio = 0.48f, stiffness = Spring.StiffnessMedium), label = "toggleBounce")
     Box(
         modifier = Modifier.size(56.dp).graphicsLayer { scaleX = scale; scaleY = scale }
             .waterdropGlass(28.dp, 0.16f, 0.42f, waterdrop, if (active) activeColor.copy(alpha = 0.82f) else Color.Transparent)

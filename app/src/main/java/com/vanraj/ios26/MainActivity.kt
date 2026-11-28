@@ -12,8 +12,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.*
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -30,8 +30,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
@@ -50,13 +52,20 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun Ios26LauncherRoot() {
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+
     var apps by remember { mutableStateOf<List<HomeAppItem>>(emptyList()) }
     var showLock by remember { mutableStateOf(true) }
-    var showCc by remember { mutableStateOf(false) }
     var torchOn by remember { mutableStateOf(false) }
     var homeOverlayOrWidgetOpen by remember { mutableStateOf(false) }
     var searchTrigger by remember { mutableIntStateOf(0) }
     var lockState by remember { mutableStateOf(LockCustomState(clockScaleY = 1.42f)) }
+
+    // Continuous 0f..1f progress for Control Center so background blurs progressively on swipe down & up
+    val ccAnim = remember { Animatable(0f) }
+    val ccOverscroll = remember { Animatable(0f) }
+    val openDistPx = with(density) { 270.dp.toPx() }
 
     LaunchedEffect(Unit) {
         apps = withContext(Dispatchers.IO) {
@@ -65,18 +74,22 @@ fun Ios26LauncherRoot() {
             pm.queryIntentActivities(mainIntent, 0)
                 .filter { it.activityInfo.packageName != context.packageName }
                 .sortedBy { it.loadLabel(pm).toString().lowercase() }
-                .map { ri -> HomeAppItem(ri.loadLabel(pm).toString(), ri.activityInfo.packageName, ri.loadIcon(pm).toBitmap128()) }
+                .map { ri -> HomeAppItem(ri.loadLabel(pm).toString(), ri.activityInfo.packageName, ri.loadIcon(pm).toBitmap160()) }
         }
     }
 
+    val ccProgress = ccAnim.value.coerceIn(0f, 1f)
+    val ccVisible = ccProgress > 0.005f || ccOverscroll.value != 0f
+
     val targetWallpaperBlurDp = when {
-        showCc -> lockState.backdropBlurDp
         showLock -> lockState.lockBlurDp
         homeOverlayOrWidgetOpen -> lockState.backdropBlurDp
+        ccProgress > 0.005f -> lockState.backdropBlurDp * ccProgress
         else -> 0f
     }.coerceIn(0f, 40f)
 
-    LaunchedEffect(targetWallpaperBlurDp) {
+    // Smoothly updates system live wallpaper blur step-by-step while dragging
+    LaunchedEffect(targetWallpaperBlurDp.toInt()) {
         val activity = context as? Activity ?: return@LaunchedEffect
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching {
@@ -94,13 +107,12 @@ fun Ios26LauncherRoot() {
         }
     }
 
-    val animatedHomeBlurDp by animateFloatAsState(
-        targetValue = if (showCc) lockState.backdropBlurDp.coerceIn(0f, 40f) else 0f,
-        animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
-        label = "homeBlur"
-    )
+    val liveHomeBlurDp = (lockState.backdropBlurDp * ccProgress).coerceIn(0f, 40f)
 
-    CompositionLocalProvider(LocalWaterdropIntensity provides lockState.waterdropIntensity) {
+    CompositionLocalProvider(
+        LocalWaterdropIntensity provides lockState.waterdropIntensity,
+        LocalWidgetBlurDp provides lockState.widgetBlurDp
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -108,37 +120,72 @@ fun Ios26LauncherRoot() {
         ) {
             AnimatedVisibility(
                 visible = !showLock,
-                enter = fadeIn(tween(220)) + scaleIn(animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.94f),
-                exit = fadeOut(tween(180)) + scaleOut(animationSpec = tween(180), targetScale = 0.96f)
+                enter = fadeIn(tween(220)) + scaleIn(
+                    animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+                    initialScale = 0.94f
+                ),
+                exit = fadeOut(tween(180)) + scaleOut(
+                    animationSpec = tween(180),
+                    targetScale = 0.96f
+                )
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .blur(animatedHomeBlurDp.dp)
-                        .pointerInput(showCc, homeOverlayOrWidgetOpen) {
-                            if (showCc || homeOverlayOrWidgetOpen) return@pointerInput
-                            val topZonePx = 155.dp.toPx()
-                            val triggerPx = 42.dp.toPx()
+                        .blur(liveHomeBlurDp.dp)
+                        .pointerInput(homeOverlayOrWidgetOpen, openDistPx) {
+                            if (homeOverlayOrWidgetOpen) return@pointerInput
+                            val topZonePx = 175.dp.toPx()
+                            val triggerPx = 38.dp.toPx()
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                if (ccAnim.value > 0.05f) return@awaitEachGesture
                                 val startX = down.position.x
                                 val startY = down.position.y
                                 if (startY > topZonePx) return@awaitEachGesture
+
+                                val isRightCcZone = startX >= size.width * 0.52f
+                                var draggingCc = false
+
                                 while (true) {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) break
-                                    val dx = change.position.x - startX
-                                    val dy = change.position.y - startY
-                                    if (abs(dx) > 26f && abs(dx) > abs(dy)) break
-                                    if (dy > triggerPx && dy > abs(dx) * 1.25f) {
-                                        change.consume()
-                                        when {
-                                            startX >= size.width * 0.55f -> showCc = true
-                                            startX <= size.width * 0.32f -> showLock = true
-                                            else -> searchTrigger++
+                                    if (!change.pressed) {
+                                        if (draggingCc) {
+                                            val shouldOpen = ccAnim.value > 0.25f
+                                            scope.launch {
+                                                ccOverscroll.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium))
+                                            }
+                                            scope.launch {
+                                                ccAnim.animateTo(
+                                                    if (shouldOpen) 1f else 0f,
+                                                    spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+                                                )
+                                            }
                                         }
                                         break
+                                    }
+
+                                    val dx = change.position.x - startX
+                                    val dy = change.position.y - startY
+
+                                    if (!draggingCc) {
+                                        if (abs(dx) > 24f && abs(dx) > abs(dy)) break
+                                        if (isRightCcZone && dy > 16f && dy > abs(dx) * 1.15f) {
+                                            draggingCc = true
+                                        } else if (!isRightCcZone && dy > triggerPx && dy > abs(dx) * 1.25f) {
+                                            change.consume()
+                                            if (startX <= size.width * 0.30f) showLock = true else searchTrigger++
+                                            break
+                                        }
+                                    }
+
+                                    if (draggingCc) {
+                                        change.consume()
+                                        val prog = (dy / openDistPx).coerceIn(0f, 1f)
+                                        val over = if (dy > openDistPx) rubberBandOffset(dy - openDistPx, 95f) else 0f
+                                        scope.launch { ccAnim.snapTo(prog) }
+                                        scope.launch { ccOverscroll.snapTo(over) }
                                     }
                                 }
                             }
@@ -149,11 +196,16 @@ fun Ios26LauncherRoot() {
                         lockState = lockState,
                         onUpdateLockState = { lockState = it },
                         onOpenLockScreen = { showLock = true },
-                        onOpenControlCenter = { showCc = true },
+                        onOpenControlCenter = {
+                            scope.launch {
+                                ccAnim.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow))
+                            }
+                        },
                         onBackdropBlurRequested = { homeOverlayOrWidgetOpen = it },
                         searchTrigger = searchTrigger
                     )
-                    if (showCc) {
+
+                    if (ccVisible) {
                         Box(
                             modifier = Modifier.fillMaxSize().pointerInput(Unit) {
                                 awaitPointerEventScope {
@@ -169,7 +221,7 @@ fun Ios26LauncherRoot() {
 
             AnimatedVisibility(
                 visible = showLock,
-                enter = slideInVertically(spring(0.88f, Spring.StiffnessMediumLow)) { -it / 5 } + fadeIn(tween(220)),
+                enter = slideInVertically(spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)) { -it / 5 } + fadeIn(tween(220)),
                 exit = slideOutVertically(tween(220)) { -it / 2 } + fadeOut(tween(180))
             ) {
                 TallClockLockView(
@@ -194,11 +246,7 @@ fun Ios26LauncherRoot() {
                 )
             }
 
-            AnimatedVisibility(
-                visible = showCc,
-                enter = slideInVertically(spring(0.86f, Spring.StiffnessMediumLow)) { -it / 4 } + scaleIn(animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.94f) + fadeIn(tween(180)),
-                exit = slideOutVertically(tween(200)) { -it / 4 } + scaleOut(animationSpec = tween(200), targetScale = 0.95f) + fadeOut(tween(160))
-            ) {
+            if (ccVisible) {
                 ControlCenterView(
                     lockState = lockState,
                     onUpdateLockState = { lockState = it },
@@ -207,17 +255,46 @@ fun Ios26LauncherRoot() {
                         val next = !torchOn
                         if (toggleTorchSafe(context, next)) torchOn = next
                     },
-                    onDismiss = { showCc = false }
+                    progress = ccProgress,
+                    overscrollPx = ccOverscroll.value,
+                    onSwipeProgressDrag = { deltaY ->
+                        val nextRaw = ccAnim.value * openDistPx + ccOverscroll.value + deltaY
+                        if (nextRaw >= openDistPx) {
+                            scope.launch { ccAnim.snapTo(1f) }
+                            scope.launch { ccOverscroll.snapTo(rubberBandOffset(nextRaw - openDistPx, 95f)) }
+                        } else {
+                            scope.launch { ccOverscroll.snapTo(0f) }
+                            scope.launch { ccAnim.snapTo((nextRaw / openDistPx).coerceIn(0f, 1f)) }
+                        }
+                    },
+                    onSwipeProgressEnd = {
+                        val keepOpen = ccAnim.value > 0.72f
+                        scope.launch {
+                            ccOverscroll.animateTo(0f, spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMedium))
+                        }
+                        scope.launch {
+                            ccAnim.animateTo(
+                                if (keepOpen) 1f else 0f,
+                                spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow)
+                            )
+                        }
+                    },
+                    onDismiss = {
+                        scope.launch { ccOverscroll.snapTo(0f) }
+                        scope.launch {
+                            ccAnim.animateTo(0f, spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow))
+                        }
+                    }
                 )
             }
         }
     }
 }
 
-private fun Drawable.toBitmap128(): ImageBitmap {
-    val bmp = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+private fun Drawable.toBitmap160(): ImageBitmap {
+    val bmp = Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
-    setBounds(0, 0, 128, 128)
+    setBounds(0, 0, 160, 160)
     draw(canvas)
     return bmp.asImageBitmap()
 }

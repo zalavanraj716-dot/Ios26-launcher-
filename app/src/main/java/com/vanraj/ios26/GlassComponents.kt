@@ -3,13 +3,17 @@ package com.vanraj.ios26
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
+import android.os.Build
 import android.provider.Settings
+import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -26,14 +30,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.roundToInt
+import kotlin.math.sign
 
 val LocalWaterdropIntensity = compositionLocalOf { 0.78f }
+val LocalWidgetBlurDp = compositionLocalOf { 16f }
 
 data class LockCustomState(
     val clockScaleY: Float = 1.42f,
@@ -46,9 +56,17 @@ data class LockCustomState(
     val showWidgets: Boolean = true,
     val wallpaperDimAlpha: Float = 0.12f,
     val backdropBlurDp: Float = 24f,
+    val widgetBlurDp: Float = 16f,
     val lockBlurDp: Float = 0f,
-    val waterdropIntensity: Float = 0.78f
+    val waterdropIntensity: Float = 0.78f,
+    val iconSizeDp: Float = 58f,
+    val widgetTintArgb: Long = 0L
 )
+
+fun rubberBandOffset(drag: Float, limit: Float = 110f): Float {
+    if (drag == 0f || limit <= 0f) return 0f
+    return sign(drag) * limit * (1f - exp(-abs(drag) / limit))
+}
 
 fun Modifier.waterdropGlass(
     cornerRadius: Dp,
@@ -71,12 +89,12 @@ fun Modifier.waterdropGlass(
             Offset.Zero, Offset(size.width, size.height)
         )
         val topSheen = Brush.radialGradient(
-            listOf(Color.White.copy(alpha = 0.52f * w), Color.White.copy(alpha = 0.16f * w), Color.Transparent),
+            listOf(Color.White.copy(alpha = 0.54f * w), Color.White.copy(alpha = 0.16f * w), Color.Transparent),
             Offset(size.width * 0.26f, size.height * 0.14f),
             (size.minDimension * 0.76f).coerceAtLeast(1f)
         )
         val bottomCaustic = Brush.radialGradient(
-            listOf(Color(0xFFD6F4FF).copy(alpha = 0.36f * w), Color.White.copy(alpha = 0.12f * w), Color.Transparent),
+            listOf(Color(0xFFD6F4FF).copy(alpha = 0.38f * w), Color.White.copy(alpha = 0.12f * w), Color.Transparent),
             Offset(size.width * 0.78f, size.height * 0.88f),
             (size.minDimension * 0.64f).coerceAtLeast(1f)
         )
@@ -212,6 +230,29 @@ object SystemVolumeHelper {
     }
 }
 
+object SystemMediaHelper {
+    fun isMusicActive(context: Context): Boolean = runCatching {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audio.isMusicActive
+    }.getOrDefault(false)
+
+    fun sendMediaKey(context: Context, keyCode: Int) {
+        runCatching {
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+        }
+    }
+
+    fun openMusicApp(context: Context) {
+        runCatching {
+            val intent = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }
+    }
+}
+
 @Composable
 fun LiquidGlassSurface(
     modifier: Modifier = Modifier,
@@ -220,19 +261,46 @@ fun LiquidGlassSurface(
     blurRadius: Float = 24f,
     borderAlpha: Float = 0.50f,
     activeWhite: Boolean = false,
+    tintColor: Color = Color.Transparent,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val waterdrop = LocalWaterdropIntensity.current
+    val widgetBlur = LocalWidgetBlurDp.current.coerceIn(0f, 36f)
     val shape = RoundedCornerShape(cornerRadius)
     val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
-    val surfaceMod = if (activeWhite) {
-        modifier.clip(shape).background(
-            Brush.linearGradient(listOf(Color.White.copy(alpha = 0.96f), Color(0xFFEAF2FA).copy(alpha = 0.90f)))
-        ).then(clickMod)
-    } else {
-        modifier.waterdropGlass(cornerRadius, glassAlpha, borderAlpha, waterdrop).then(clickMod)
+
+    Box(modifier = modifier.clip(shape).then(clickMod)) {
+        if (activeWhite) {
+            Box(
+                modifier = Modifier.matchParentSize().background(
+                    Brush.linearGradient(listOf(Color.White.copy(alpha = 0.96f), Color(0xFFEAF2FA).copy(alpha = 0.90f)))
+                )
+            )
+        } else {
+            if (widgetBlur > 0.5f) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                val px = widgetBlur * density
+                                renderEffect = RenderEffect.createBlurEffect(px, px, Shader.TileMode.CLAMP).asComposeRenderEffect()
+                            }
+                        }
+                        .background(
+                            if (tintColor != Color.Transparent) tintColor.copy(alpha = 0.32f)
+                            else Color.White.copy(alpha = (widgetBlur / 160f).coerceIn(0.04f, 0.24f))
+                        )
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .waterdropGlass(cornerRadius, glassAlpha, borderAlpha, waterdrop, tintColor)
+            )
+        }
+        content()
     }
-    Box(modifier = surfaceMod) { content() }
 }
