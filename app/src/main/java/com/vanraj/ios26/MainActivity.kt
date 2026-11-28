@@ -119,7 +119,7 @@ fun Ios26LauncherRoot() {
         depthCutoutImage = withContext(Dispatchers.Default) {
             val custom = WallpaperStore.loadCustomCutoutBitmap(context)
             if (custom != null) custom.asImageBitmap()
-            else rawWallBmp?.let { WallpaperStore.createAutoDepthCutout(it, lockState.depthSensitivity).asImageBitmap() }
+            else rawWallBmp?.let { WallpaperStore.createBestDepthCutout(it, lockState.depthSensitivity).asImageBitmap() }
         }
     }
 

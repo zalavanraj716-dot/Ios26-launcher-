@@ -1,17 +1,22 @@
 package com.vanraj.ios26
 
+import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Color as AndroidColor
 import android.net.Uri
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.core.graphics.drawable.toBitmap
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.segmentation.Segmentation
+import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 data class BackdropBlurData(
@@ -65,30 +70,33 @@ object WallpaperStore {
     fun hasSavedWallpaper(context: Context): Boolean = File(context.filesDir, WALLPAPER_FILE).exists()
     fun hasCustomCutout(context: Context): Boolean = File(context.filesDir, CUTOUT_FILE).exists()
 
-    fun loadWallpaperBitmap(context: Context): Bitmap? = runCatching {
-        val f = File(context.filesDir, WALLPAPER_FILE)
-        if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
-    }.getOrNull()
+    fun loadWallpaperBitmap(context: Context): Bitmap? {
+        val saved = runCatching {
+            val f = File(context.filesDir, WALLPAPER_FILE)
+            if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
+        }.getOrNull()
+        if (saved != null) return saved
+        return runCatching {
+            WallpaperManager.getInstance(context).drawable?.toBitmap()
+        }.getOrNull()
+    }
 
     fun loadCustomCutoutBitmap(context: Context): Bitmap? = runCatching {
         val f = File(context.filesDir, CUTOUT_FILE)
         if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
     }.getOrNull()
 
-    // Fast O(1)-per-pixel 3-pass sliding box blur (works smoothly on every Android device)
     fun createBlurredBitmap(src: Bitmap, radiusDp: Float): Bitmap {
         val targetW = 240
         val targetH = (src.height.toFloat() * targetW / src.width.coerceAtLeast(1)).roundToInt().coerceAtLeast(1)
         val small = Bitmap.createScaledBitmap(src, targetW, targetH, true)
         val r = (radiusDp * 0.42f).roundToInt().coerceIn(0, 36)
         if (r <= 0) return small
-
         val w = small.width
         val h = small.height
         val pix = IntArray(w * h)
         small.getPixels(pix, 0, w, 0, 0, w, h)
         val tmp = IntArray(w * h)
-
         repeat(3) {
             boxBlurH(pix, tmp, w, h, r)
             boxBlurV(tmp, pix, w, h, r)
@@ -104,9 +112,7 @@ object WallpaperStore {
             var sr = 0; var sg = 0; var sb = 0
             for (i in -r..r) {
                 val c = src[row + i.coerceIn(0, w - 1)]
-                sr += (c ushr 16) and 0xFF
-                sg += (c ushr 8) and 0xFF
-                sb += c and 0xFF
+                sr += (c ushr 16) and 0xFF; sg += (c ushr 8) and 0xFF; sb += c and 0xFF
             }
             for (x in 0 until w) {
                 dst[row + x] = (0xFF shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
@@ -125,9 +131,7 @@ object WallpaperStore {
             var sr = 0; var sg = 0; var sb = 0
             for (i in -r..r) {
                 val c = src[i.coerceIn(0, h - 1) * w + x]
-                sr += (c ushr 16) and 0xFF
-                sg += (c ushr 8) and 0xFF
-                sb += c and 0xFF
+                sr += (c ushr 16) and 0xFF; sg += (c ushr 8) and 0xFF; sb += c and 0xFF
             }
             for (y in 0 until h) {
                 dst[y * w + x] = (0xFF shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
@@ -140,99 +144,118 @@ object WallpaperStore {
         }
     }
 
-    // Automatic subject cutout for Lock Screen Depth Effect (peels sky/background from top & upper sides)
+    // Real AI Subject Cutout (ML Kit Selfie Segmentation) with automatic fallback for landscapes
+    suspend fun createBestDepthCutout(src: Bitmap, sensitivity: Float): Bitmap {
+        val aiCutout = runMlKitPersonCutout(src, sensitivity)
+        if (aiCutout != null) return aiCutout
+        return createAutoDepthCutout(src, sensitivity)
+    }
+
+    private suspend fun runMlKitPersonCutout(src: Bitmap, sensitivity: Float): Bitmap? = suspendCancellableCoroutine { cont ->
+        runCatching {
+            val maxW = 720
+            val workBmp = if (src.width > maxW) {
+                val h = (src.height.toFloat() * maxW / src.width).roundToInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(src, maxW, h, true)
+            } else src
+
+            val options = SelfieSegmenterOptions.Builder()
+                .setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE)
+                .build()
+            val segmenter = Segmentation.getClient(options)
+            val input = InputImage.fromBitmap(workBmp, 0)
+
+            segmenter.process(input)
+                .addOnSuccessListener { mask ->
+                    val result = runCatching {
+                        val mw = mask.width
+                        val mh = mask.height
+                        val buf = mask.buffer
+                        buf.rewind()
+                        val scaled = if (workBmp.width == mw && workBmp.height == mh) workBmp
+                        else Bitmap.createScaledBitmap(workBmp, mw, mh, true)
+
+                        val pixels = IntArray(mw * mh)
+                        scaled.getPixels(pixels, 0, mw, 0, 0, mw, mh)
+
+                        val minConf = (0.76f - sensitivity.coerceIn(0.05f, 1f) * 0.56f).coerceIn(0.16f, 0.76f)
+                        var fgCount = 0
+                        for (i in 0 until mw * mh) {
+                            val conf = if (buf.remaining() >= 4) buf.float else 0f
+                            val alpha = if (conf <= minConf) 0
+                            else (((conf - minConf) / (1f - minConf)).coerceIn(0f, 1f) * 255f).roundToInt()
+                            if (alpha > 110) fgCount++
+                            pixels[i] = (alpha shl 24) or (pixels[i] and 0x00FFFFFF)
+                        }
+                        if (scaled !== workBmp) scaled.recycle()
+
+                        if (fgCount > (mw * mh * 0.015f)) {
+                            Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888).apply {
+                                setPixels(pixels, 0, mw, 0, 0, mw, mh)
+                            }
+                        } else null
+                    }.getOrNull()
+
+                    runCatching { segmenter.close() }
+                    if (workBmp !== src) workBmp.recycle()
+                    if (cont.isActive) cont.resume(result)
+                }
+                .addOnFailureListener {
+                    runCatching { segmenter.close() }
+                    if (workBmp !== src) workBmp.recycle()
+                    if (cont.isActive) cont.resume(null)
+                }
+        }.onFailure {
+            if (cont.isActive) cont.resume(null)
+        }
+    }
+
     fun createAutoDepthCutout(src: Bitmap, sensitivity: Float): Bitmap {
         val w = 480
         val h = (src.height.toFloat() * w / src.width.coerceAtLeast(1)).roundToInt().coerceAtLeast(1)
         val bmp = Bitmap.createScaledBitmap(src, w, h, true).copy(Bitmap.Config.ARGB_8888, true)
         val pixels = IntArray(w * h)
         bmp.getPixels(pixels, 0, w, 0, 0, w, h)
-
         val sens = sensitivity.coerceIn(0.05f, 1f)
         val borderThresh = (48 + sens * 185).roundToInt()
         val neighborThresh = (16 + sens * 38).roundToInt()
         val maxBgY = (h * (0.48f + sens * 0.22f)).roundToInt().coerceIn(1, h - 1)
-
-        // Sample border background palette from top & upper left/right edges
         val samples = ArrayList<Int>(48)
         for (x in 0 until w step max(1, w / 16)) samples.add(pixels[x])
         for (y in 0 until maxBgY step max(1, maxBgY / 12)) {
-            samples.add(pixels[y * w])
-            samples.add(pixels[y * w + (w - 1)])
+            samples.add(pixels[y * w]); samples.add(pixels[y * w + (w - 1)])
         }
-
         val isBg = BooleanArray(w * h)
         val queue = IntArray(w * h)
-        var head = 0
-        var tail = 0
-
-        fun pushIfNew(idx: Int) {
-            if (!isBg[idx]) {
-                isBg[idx] = true
-                queue[tail++] = idx
-            }
-        }
-
+        var head = 0; var tail = 0
+        fun pushIfNew(idx: Int) { if (!isBg[idx]) { isBg[idx] = true; queue[tail++] = idx } }
         for (x in 0 until w) pushIfNew(x)
-        for (y in 0 until (maxBgY * 0.85f).roundToInt()) {
-            pushIfNew(y * w)
-            pushIfNew(y * w + (w - 1))
-        }
-
-        fun colorDist(c1: Int, c2: Int): Int {
-            return abs(((c1 ushr 16) and 0xFF) - ((c2 ushr 16) and 0xFF)) +
-                abs(((c1 ushr 8) and 0xFF) - ((c2 ushr 8) and 0xFF)) +
-                abs((c1 and 0xFF) - (c2 and 0xFF))
-        }
-
-        fun matchesBorderPalette(c: Int): Boolean {
-            for (i in 0 until samples.size) {
-                if (colorDist(c, samples[i]) <= borderThresh) return true
-            }
-            return false
-        }
-
-        val dx = intArrayOf(1, -1, 0, 0)
-        val dy = intArrayOf(0, 0, 1, -1)
-
+        for (y in 0 until (maxBgY * 0.85f).roundToInt()) { pushIfNew(y * w); pushIfNew(y * w + (w - 1)) }
+        fun colorDist(c1: Int, c2: Int) = abs(((c1 ushr 16) and 0xFF) - ((c2 ushr 16) and 0xFF)) +
+            abs(((c1 ushr 8) and 0xFF) - ((c2 ushr 8) and 0xFF)) + abs((c1 and 0xFF) - (c2 and 0xFF))
+        fun matchesBorder(c: Int): Boolean { for (i in 0 until samples.size) if (colorDist(c, samples[i]) <= borderThresh) return true; return false }
+        val dx = intArrayOf(1, -1, 0, 0); val dy = intArrayOf(0, 0, 1, -1)
         while (head < tail) {
-            val cur = queue[head++]
-            val cx = cur % w
-            val cy = cur / w
-            val curColor = pixels[cur]
+            val cur = queue[head++]; val cx = cur % w; val cy = cur / w; val curColor = pixels[cur]
             for (d in 0..3) {
-                val nx = cx + dx[d]
-                val ny = cy + dy[d]
+                val nx = cx + dx[d]; val ny = cy + dy[d]
                 if (nx !in 0 until w || ny !in 0 until maxBgY) continue
                 val nIdx = ny * w + nx
                 if (isBg[nIdx]) continue
                 val nColor = pixels[nIdx]
-                if (matchesBorderPalette(nColor) || colorDist(curColor, nColor) <= neighborThresh) {
-                    isBg[nIdx] = true
-                    queue[tail++] = nIdx
-                }
+                if (matchesBorder(nColor) || colorDist(curColor, nColor) <= neighborThresh) { isBg[nIdx] = true; queue[tail++] = nIdx }
             }
         }
-
-        // Only keep the cutout in the upper/mid clock-overlap zone (below 62% we make transparent so widgets stay crisp)
-        val alphaMap = IntArray(w * h) { i ->
-            val y = i / w
-            if (isBg[i] || y > (h * 0.68f).roundToInt()) 0 else 255
-        }
-
-        // Feather cutout edges softly around subject head & shoulders
+        val alphaMap = IntArray(w * h) { i -> if (isBg[i] || (i / w) > (h * 0.72f).roundToInt()) 0 else 255 }
         for (y in 1 until h - 1) {
             val row = y * w
             for (x in 1 until w - 1) {
                 val idx = row + x
                 val a = (alphaMap[idx] * 2 + alphaMap[idx - 1] + alphaMap[idx + 1] + alphaMap[idx - w] + alphaMap[idx + w]) / 6
-                val rgb = pixels[idx] and 0x00FFFFFF
-                pixels[idx] = (a.coerceIn(0, 255) shl 24) or rgb
+                pixels[idx] = (a.coerceIn(0, 255) shl 24) or (pixels[idx] and 0x00FFFFFF)
             }
         }
-        // Clear top border strip
         for (x in 0 until w) pixels[x] = pixels[x] and 0x00FFFFFF
-
         bmp.setPixels(pixels, 0, w, 0, 0, w, h)
         return bmp
     }

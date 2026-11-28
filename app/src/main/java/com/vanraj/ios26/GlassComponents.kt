@@ -23,12 +23,16 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -55,7 +59,7 @@ data class LockCustomState(
     val clockThickness: Float = 0.65f,
     val clockGlassStyle: String = "waterdrop_frosted",
     val depthEffectEnabled: Boolean = true,
-    val depthSensitivity: Float = 0.48f,
+    val depthSensitivity: Float = 0.55f,
     val depthHeightFraction: Float = 0.42f,
     val depthEdgeSoftness: Float = 0.35f,
     val glassAlpha: Float = 0.20f,
@@ -96,7 +100,7 @@ object LauncherPrefs {
             clockThickness = p.getFloat("clockThickness", 0.65f),
             clockGlassStyle = p.getString("clockGlassStyle", "waterdrop_frosted") ?: "waterdrop_frosted",
             depthEffectEnabled = p.getBoolean("depthEffectEnabled", true),
-            depthSensitivity = p.getFloat("depthSensitivity", 0.48f),
+            depthSensitivity = p.getFloat("depthSensitivity", 0.55f),
             depthHeightFraction = p.getFloat("depthHeightFraction", 0.42f),
             depthEdgeSoftness = p.getFloat("depthEdgeSoftness", 0.35f),
             glassAlpha = p.getFloat("glassAlpha", 0.20f),
@@ -169,41 +173,130 @@ fun rubberBandOffset(drag: Float, limit: Float = 110f): Float {
     return sign(drag) * limit * (1f - exp(-abs(drag) / limit))
 }
 
+private fun DrawScope.drawCroppedBackdrop(
+    bmp: ImageBitmap,
+    posX: Float,
+    posY: Float,
+    rootW: Float,
+    rootH: Float,
+    dstOffset: IntOffset,
+    dstW: Int,
+    dstH: Int,
+    expandFraction: Float = 0f,
+    shiftPxX: Float = 0f,
+    shiftPxY: Float = 0f
+) {
+    val bmpW = bmp.width.toFloat()
+    val bmpH = bmp.height.toFloat()
+    if (bmpW <= 1f || bmpH <= 1f || dstW < 1 || dstH < 1 || rootW <= 1f || rootH <= 1f) return
+    val scale = maxOf(rootW / bmpW, rootH / bmpH)
+    val offX = (rootW - bmpW * scale) / 2f
+    val offY = (rootH - bmpH * scale) / 2f
+    val exX = dstW * expandFraction
+    val exY = dstH * expandFraction
+    val left = posX + dstOffset.x - exX + shiftPxX
+    val top = posY + dstOffset.y - exY + shiftPxY
+    val right = posX + dstOffset.x + dstW + exX + shiftPxX
+    val bottom = posY + dstOffset.y + dstH + exY + shiftPxY
+    val sx = ((left - offX) / scale).toInt().coerceIn(0, bmp.width - 1)
+    val sy = ((top - offY) / scale).toInt().coerceIn(0, bmp.height - 1)
+    val ex = ((right - offX) / scale).toInt().coerceIn(sx + 1, bmp.width)
+    val ey = ((bottom - offY) / scale).toInt().coerceIn(sy + 1, bmp.height)
+    drawImage(
+        image = bmp,
+        srcOffset = IntOffset(sx, sy),
+        srcSize = IntSize((ex - sx).coerceAtLeast(1), (ey - sy).coerceAtLeast(1)),
+        dstOffset = dstOffset,
+        dstSize = IntSize(dstW, dstH)
+    )
+}
+
 @Composable
-fun Modifier.realBackdropBlur(
+fun Modifier.realWaterdropBackdrop(
     blurredBitmap: ImageBitmap?,
+    sharpBitmap: ImageBitmap?,
     rootWidthPx: Float,
     rootHeightPx: Float,
-    cornerRadius: Dp
+    cornerRadius: Dp,
+    refraction: Float,
+    strength: Float
 ): Modifier {
-    if (blurredBitmap == null || rootWidthPx <= 1f || rootHeightPx <= 1f) return this
+    val hasAny = blurredBitmap != null || sharpBitmap != null
+    if (!hasAny || rootWidthPx <= 1f || rootHeightPx <= 1f) return this.clip(RoundedCornerShape(cornerRadius))
     var posX by remember { mutableFloatStateOf(0f) }
     var posY by remember { mutableFloatStateOf(0f) }
     return this
         .clip(RoundedCornerShape(cornerRadius))
         .onGloballyPositioned { coords ->
             val p = coords.positionInRoot()
-            posX = p.x
-            posY = p.y
+            posX = p.x; posY = p.y
         }
         .drawBehind {
-            val bmpW = blurredBitmap.width.toFloat()
-            val bmpH = blurredBitmap.height.toFloat()
-            if (bmpW <= 1f || bmpH <= 1f || size.width < 1f || size.height < 1f) return@drawBehind
-            val scale = maxOf(rootWidthPx / bmpW, rootHeightPx / bmpH)
-            val offX = (rootWidthPx - bmpW * scale) / 2f
-            val offY = (rootHeightPx - bmpH * scale) / 2f
-            val sx = ((posX - offX) / scale).toInt().coerceIn(0, blurredBitmap.width - 1)
-            val sy = ((posY - offY) / scale).toInt().coerceIn(0, blurredBitmap.height - 1)
-            val ex = ((posX + size.width - offX) / scale).toInt().coerceIn(sx + 1, blurredBitmap.width)
-            val ey = ((posY + size.height - offY) / scale).toInt().coerceIn(sy + 1, blurredBitmap.height)
-            drawImage(
-                image = blurredBitmap,
-                srcOffset = IntOffset(sx, sy),
-                srcSize = IntSize(ex - sx, ey - sy),
-                dstOffset = IntOffset.Zero,
-                dstSize = IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1))
-            )
+            val wInt = size.width.toInt().coerceAtLeast(1)
+            val hInt = size.height.toInt().coerceAtLeast(1)
+            val radiusPx = cornerRadius.toPx().coerceAtMost(size.minDimension / 2f)
+            val rf = refraction.coerceIn(0f, 1f)
+            val st = strength.coerceIn(0.4f, 2.2f)
+            val lensBmp = sharpBitmap ?: blurredBitmap!!
+            val centerBmp = blurredBitmap ?: sharpBitmap!!
+
+            // 1. Curved Waterdrop Outer Rim Refraction (bends & pulls wallpaper inward around edges!)
+            val bevelPx = (9.5f * rf * st.coerceAtMost(1.6f)).dp.toPx().coerceAtMost(size.minDimension * 0.22f)
+            if (bevelPx > 1.5f) {
+                drawCroppedBackdrop(
+                    bmp = lensBmp,
+                    posX = posX, posY = posY, rootW = rootWidthPx, rootH = rootHeightPx,
+                    dstOffset = IntOffset.Zero, dstW = wInt, dstH = hInt,
+                    expandFraction = (0.14f * rf * st).coerceIn(0.03f, 0.28f),
+                    shiftPxX = -bevelPx * 0.45f,
+                    shiftPxY = -bevelPx * 0.55f
+                )
+                // Inner transition refraction band
+                val midPx = bevelPx * 0.52f
+                val midPath = Path().apply {
+                    addRoundRect(
+                        RoundRect(
+                            left = midPx, top = midPx,
+                            right = (size.width - midPx).coerceAtLeast(midPx + 1f),
+                            bottom = (size.height - midPx).coerceAtLeast(midPx + 1f),
+                            cornerRadius = CornerRadius((radiusPx - midPx).coerceAtLeast(0f))
+                        )
+                    )
+                }
+                clipPath(midPath) {
+                    drawCroppedBackdrop(
+                        bmp = centerBmp,
+                        posX = posX, posY = posY, rootW = rootWidthPx, rootH = rootHeightPx,
+                        dstOffset = IntOffset.Zero, dstW = wInt, dstH = hInt,
+                        expandFraction = (0.05f * rf).coerceIn(0f, 0.10f)
+                    )
+                }
+                // Frosted blurred center interior
+                val innerPath = Path().apply {
+                    addRoundRect(
+                        RoundRect(
+                            left = bevelPx, top = bevelPx,
+                            right = (size.width - bevelPx).coerceAtLeast(bevelPx + 1f),
+                            bottom = (size.height - bevelPx).coerceAtLeast(bevelPx + 1f),
+                            cornerRadius = CornerRadius((radiusPx - bevelPx).coerceAtLeast(0f))
+                        )
+                    )
+                }
+                clipPath(innerPath) {
+                    drawCroppedBackdrop(
+                        bmp = centerBmp,
+                        posX = posX, posY = posY, rootW = rootWidthPx, rootH = rootHeightPx,
+                        dstOffset = IntOffset.Zero, dstW = wInt, dstH = hInt,
+                        expandFraction = 0f
+                    )
+                }
+            } else {
+                drawCroppedBackdrop(
+                    bmp = centerBmp,
+                    posX = posX, posY = posY, rootW = rootWidthPx, rootH = rootHeightPx,
+                    dstOffset = IntOffset.Zero, dstW = wInt, dstH = hInt
+                )
+            }
         }
 }
 
@@ -219,13 +312,13 @@ fun Modifier.waterdropGlass(
     backdropBitmap: ImageBitmap? = null
 ): Modifier {
     val bd = LocalBackdropBlur.current
-    val withBlur = if (backdropBitmap != null) {
-        this.realBackdropBlur(backdropBitmap, bd.rootWidthPx, bd.rootHeightPx, cornerRadius)
+    val withBackdrop = if (backdropBitmap != null || bd.wallpaper != null) {
+        this.realWaterdropBackdrop(backdropBitmap, bd.wallpaper, bd.rootWidthPx, bd.rootHeightPx, cornerRadius, refraction, strength)
     } else {
         this.clip(RoundedCornerShape(cornerRadius))
     }
 
-    return withBlur.drawWithCache {
+    return withBackdrop.drawWithCache {
         val w = waterdropIntensity.coerceIn(0f, 1f)
         val rf = refraction.coerceIn(0f, 1f)
         val st = strength.coerceIn(0.4f, 2.2f)
@@ -235,33 +328,33 @@ fun Modifier.waterdropGlass(
 
         val baseGradient = Brush.linearGradient(
             listOf(
-                Color.White.copy(alpha = (fillAlpha + 0.14f * power).coerceIn(0f, 0.65f)),
-                Color.White.copy(alpha = (fillAlpha * 0.34f).coerceIn(0.03f, 0.32f)),
-                Color(0xFFFFF7EC).copy(alpha = (fillAlpha + 0.10f * power).coerceIn(0f, 0.52f))
+                Color.White.copy(alpha = (fillAlpha + 0.14f * power).coerceIn(0f, 0.56f)),
+                Color.White.copy(alpha = (fillAlpha * 0.30f).coerceIn(0.02f, 0.26f)),
+                Color(0xFFFFF8EE).copy(alpha = (fillAlpha + 0.11f * power).coerceIn(0f, 0.48f))
             ),
             Offset.Zero, Offset(size.width, size.height)
         )
         val topMeniscus = Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = (0.42f * power * (0.45f + 0.55f * rf)).coerceIn(0f, 0.85f)),
-                Color.White.copy(alpha = (0.14f * power).coerceIn(0f, 0.35f)),
+                Color.White.copy(alpha = (0.48f * power * (0.45f + 0.55f * rf)).coerceIn(0f, 0.88f)),
+                Color.White.copy(alpha = (0.14f * power).coerceIn(0f, 0.32f)),
                 Color.Transparent
             ),
-            startY = 0f, endY = size.height * 0.30f
+            startY = 0f, endY = size.height * 0.28f
         )
         val cornerDroplet = Brush.radialGradient(
             listOf(
-                Color.White.copy(alpha = (0.48f * power * rf).coerceIn(0f, 0.90f)),
-                Color(0xFFFFE5BE).copy(alpha = (0.24f * power * rf).coerceIn(0f, 0.52f)),
+                Color.White.copy(alpha = (0.48f * power * rf).coerceIn(0f, 0.88f)),
+                Color(0xFFFFE5BE).copy(alpha = (0.22f * power * rf).coerceIn(0f, 0.48f)),
                 Color.Transparent
             ),
-            center = Offset(size.width * 0.84f, size.height * 0.15f),
-            radius = (size.minDimension * 0.50f).coerceAtLeast(1f)
+            center = Offset(size.width * 0.85f, size.height * 0.14f),
+            radius = (size.minDimension * 0.48f).coerceAtLeast(1f)
         )
         val topLeftSheen = Brush.radialGradient(
             listOf(
-                Color.White.copy(alpha = (0.46f * power).coerceIn(0f, 0.88f)),
-                Color(0xFFD9F6FF).copy(alpha = (0.18f * power).coerceIn(0f, 0.42f)),
+                Color.White.copy(alpha = (0.44f * power).coerceIn(0f, 0.84f)),
+                Color(0xFFD9F6FF).copy(alpha = (0.16f * power).coerceIn(0f, 0.38f)),
                 Color.Transparent
             ),
             center = Offset(size.width * 0.20f, size.height * 0.13f),
@@ -269,8 +362,8 @@ fun Modifier.waterdropGlass(
         )
         val bottomCaustic = Brush.radialGradient(
             listOf(
-                Color(0xFFCFF4FF).copy(alpha = (0.36f * power * rf).coerceIn(0f, 0.78f)),
-                Color.White.copy(alpha = (0.16f * power).coerceIn(0f, 0.40f)),
+                Color(0xFFCFF4FF).copy(alpha = (0.36f * power * rf).coerceIn(0f, 0.76f)),
+                Color.White.copy(alpha = (0.16f * power).coerceIn(0f, 0.38f)),
                 Color.Transparent
             ),
             center = Offset(size.width * 0.74f, size.height * 0.90f),
@@ -278,32 +371,32 @@ fun Modifier.waterdropGlass(
         )
         val innerDepth = Brush.verticalGradient(
             listOf(
-                Color.Black.copy(alpha = (0.09f * rf * st).coerceIn(0f, 0.22f)),
+                Color.Black.copy(alpha = (0.08f * rf * st).coerceIn(0f, 0.20f)),
                 Color.Transparent,
-                Color.Black.copy(alpha = (0.17f * power).coerceIn(0f, 0.34f))
+                Color.Black.copy(alpha = (0.15f * power).coerceIn(0f, 0.30f))
             ),
             startY = 0f, endY = size.height
         )
         val outerRim = Brush.linearGradient(
             listOf(
-                Color.White.copy(alpha = (borderAlpha + 0.34f * power).coerceIn(0f, 1f)),
+                Color.White.copy(alpha = (borderAlpha + 0.36f * power).coerceIn(0f, 1f)),
                 Color(0xFFCCF2FF).copy(alpha = (borderAlpha * 0.30f + 0.08f * st).coerceIn(0.06f, 0.55f)),
-                Color.White.copy(alpha = (borderAlpha * 0.88f + 0.18f * power).coerceIn(0f, 0.98f))
+                Color.White.copy(alpha = (borderAlpha * 0.90f + 0.18f * power).coerceIn(0f, 0.98f))
             ),
             Offset.Zero, Offset(size.width, size.height)
         )
         val liquidLensRing = Brush.linearGradient(
             listOf(
-                Color.White.copy(alpha = (0.58f * power * rf).coerceIn(0f, 0.96f)),
+                Color.White.copy(alpha = (0.62f * power * rf).coerceIn(0f, 0.96f)),
                 Color.Transparent,
-                Color(0xFFFFF1D6).copy(alpha = (0.38f * power * rf).coerceIn(0f, 0.78f)),
-                Color(0xFFBDF0FF).copy(alpha = (0.40f * power * rf).coerceIn(0f, 0.82f))
+                Color(0xFFFFF1D6).copy(alpha = (0.40f * power * rf).coerceIn(0f, 0.80f)),
+                Color(0xFFBDF0FF).copy(alpha = (0.42f * power * rf).coerceIn(0f, 0.84f))
             ),
             Offset.Zero, Offset(size.width, size.height)
         )
 
-        val outerStrokePx = (1.1f + 0.95f * power).coerceAtMost(3.4f).dp.toPx()
-        val lensStrokePx = (2.2f * power * rf).coerceAtMost(5.5f).dp.toPx()
+        val outerStrokePx = (1.15f + 0.95f * power).coerceAtMost(3.4f).dp.toPx()
+        val lensStrokePx = (2.4f * power * rf).coerceAtMost(5.8f).dp.toPx()
         val insetPx = outerStrokePx + lensStrokePx * 0.55f
         val specularStrokePx = (1.6f * power).coerceAtMost(3.8f).dp.toPx()
 
@@ -329,7 +422,7 @@ fun Modifier.waterdropGlass(
                 if (st > 0.85f && size.width > radiusPx * 2.4f) {
                     drawLine(
                         brush = Brush.horizontalGradient(
-                            listOf(Color.Transparent, Color.White.copy(alpha = (0.45f * power).coerceIn(0f, 0.92f)), Color.Transparent)
+                            listOf(Color.Transparent, Color.White.copy(alpha = (0.50f * power).coerceIn(0f, 0.94f)), Color.Transparent)
                         ),
                         start = Offset(radiusPx * 0.7f, outerStrokePx * 1.15f),
                         end = Offset(size.width - radiusPx * 0.7f, outerStrokePx * 1.15f),
@@ -402,6 +495,25 @@ fun toggleTorchSafe(context: Context, enable: Boolean): Boolean = runCatching {
     } ?: return false
     cm.setTorchMode(id, enable)
     true
+}.getOrDefault(false)
+
+fun setTorchStrengthSafe(context: Context, level: Int): Boolean = runCatching {
+    if (level <= 0) return toggleTorchSafe(context, false)
+    val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+    val id = cm.cameraIdList.firstOrNull {
+        val c = cm.getCameraCharacteristics(it)
+        c.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK &&
+            c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+    } ?: return false
+    val method = runCatching {
+        cm.javaClass.getMethod("turnOnTorchWithStrengthLevel", String::class.java, Int::class.javaPrimitiveType)
+    }.getOrNull()
+    if (method != null) {
+        runCatching { method.invoke(cm, id, level.coerceIn(1, 5)); true }.getOrElse { cm.setTorchMode(id, true); true }
+    } else {
+        cm.setTorchMode(id, true)
+        true
+    }
 }.getOrDefault(false)
 
 object SystemBrightnessHelper {
@@ -488,7 +600,6 @@ fun LiquidGlassSurface(
                 )
             )
         } else {
-            // Real cropped blurred wallpaper behind this widget/folder card!
             val blurBmp = if (widgetBlur > 0.5f) backdrop.widgetBlurred else null
             Box(
                 modifier = Modifier

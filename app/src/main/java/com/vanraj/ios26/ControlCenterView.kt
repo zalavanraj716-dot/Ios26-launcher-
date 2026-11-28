@@ -3,6 +3,7 @@ package com.vanraj.ios26
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.provider.AlarmClock
@@ -14,18 +15,23 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -48,6 +54,10 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private enum class CcPopupType {
+    CONNECTIVITY, MUSIC, FOCUS, AIRDROP, FLASHLIGHT, TIMER, CAMERA, DISPLAY, SOUND
+}
+
 private fun isWifiOn(context: Context): Boolean = runCatching {
     (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).isWifiEnabled
 }.getOrDefault(true)
@@ -56,15 +66,45 @@ private fun isBtOn(context: Context): Boolean = runCatching {
     (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter?.isEnabled == true
 }.getOrDefault(true)
 
+private fun openSettingsAction(context: Context, action: String) {
+    runCatching { context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
 private fun openWirelessPanel(context: Context, wifi: Boolean) {
-    runCatching {
-        val action = if (wifi) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS
-        } else Settings.ACTION_BLUETOOTH_SETTINGS
-        context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    val action = if (wifi) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS
+    } else Settings.ACTION_BLUETOOTH_SETTINGS
+    openSettingsAction(context, action)
+}
+
+private fun toggleAutoRotateSafe(context: Context, lockRotation: Boolean) {
+    if (Settings.System.canWrite(context)) {
+        runCatching {
+            Settings.System.putInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, if (lockRotation) 0 else 1)
+        }
     }
 }
 
+private fun toggleSilentModeSafe(context: Context, silent: Boolean) {
+    runCatching {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audio.ringerMode = if (silent) AudioManager.RINGER_MODE_VIBRATE else AudioManager.RINGER_MODE_NORMAL
+    }
+}
+
+private fun startTimerPreset(context: Context, seconds: Int, label: String) {
+    runCatching {
+        val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+            putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+            putExtra(AlarmClock.EXTRA_MESSAGE, label)
+            putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ControlCenterView(
     lockState: LockCustomState,
@@ -83,16 +123,25 @@ fun ControlCenterView(
     val backdrop = LocalBackdropBlur.current
     val tileBlurBmp = if (lockState.ccTileBlurDp > 0.5f) backdrop.ccTileBlurred else null
 
+    var activePopup by remember { mutableStateOf<CcPopupType?>(null) }
     var askedWritePerm by remember { mutableStateOf(false) }
+
     var airplaneOn by remember { mutableStateOf(false) }
     var airdropOn by remember { mutableStateOf(false) }
+    var airdropMode by remember { mutableStateOf("Contacts Only") }
     var wifiOn by remember { mutableStateOf(isWifiOn(context)) }
     var cellularOn by remember { mutableStateOf(true) }
     var bluetoothOn by remember { mutableStateOf(isBtOn(context)) }
+    var hotspotOn by remember { mutableStateOf(false) }
     var rotationLockOn by remember { mutableStateOf(true) }
     var silentOn by remember { mutableStateOf(false) }
     var focusOn by remember { mutableStateOf(false) }
+    var activeFocusName by remember { mutableStateOf("Do Not Disturb") }
+    var timerActive by remember { mutableStateOf(false) }
+    var mirrorOn by remember { mutableStateOf(false) }
+    var torchLevel by remember { mutableIntStateOf(3) }
     var isPlaying by remember { mutableStateOf(SystemMediaHelper.isMusicActive(context)) }
+    var musicProgress by remember { mutableFloatStateOf(0.32f) }
 
     var brightness by remember { mutableFloatStateOf(SystemBrightnessHelper.getCurrentBrightness(context)) }
     var volume by remember { mutableFloatStateOf(SystemVolumeHelper.getCurrentVolume(context)) }
@@ -100,9 +149,16 @@ fun ControlCenterView(
     LaunchedEffect(Unit) {
         while (true) {
             isPlaying = SystemMediaHelper.isMusicActive(context)
+            if (isPlaying) musicProgress = (musicProgress + 0.01f) % 1f
             delay(1500L)
         }
     }
+
+    val popupBlurDp by animateFloatAsState(
+        targetValue = if (activePopup != null) 14f else 0f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+        label = "ccPopupBlur"
+    )
 
     val fillAlpha = lockState.glassAlpha.coerceIn(0.08f, 0.50f)
     val borderAlpha = lockState.borderAlpha.coerceIn(0.15f, 0.95f)
@@ -125,203 +181,461 @@ fun ControlCenterView(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .pointerInput(Unit) {
-                    detectVerticalDragGestures(
-                        onDragEnd = { onSwipeProgressEnd() },
-                        onDragCancel = { onSwipeProgressEnd() },
-                        onVerticalDrag = { _, dragAmount -> onSwipeProgressDrag(dragAmount) }
-                    )
-                }
-                .padding(start = 18.dp, end = 26.dp, top = 8.dp, bottom = 58.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // Top bar: Power/Close ONLY on right (removed red-circled + button!)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                GlassCircleButton(38.dp, fillAlpha, borderAlpha, waterdrop, refraction, tileBlurBmp, onClick = onDismiss) {
-                    Canvas(modifier = Modifier.size(18.dp)) { drawPowerIcon(Color.White) }
-                }
-            }
-
-            // Row 1: Connectivity + Real Music Player (with real per-card backdrop blur!)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Column(
-                    modifier = Modifier.weight(1f).aspectRatio(1f)
-                        .waterdropGlass(28.dp, fillAlpha, borderAlpha, waterdrop, refraction = refraction, backdropBitmap = tileBlurBmp)
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        ToggleCircle(airplaneOn, Color(0xFFFF9500), waterdrop, refraction, tileBlurBmp, { airplaneOn = !airplaneOn }) {
-                            Canvas(modifier = Modifier.size(22.dp)) { drawAirplaneIcon(Color.White) }
-                        }
-                        ToggleCircle(airdropOn, Color(0xFF0A84FF), waterdrop, refraction, tileBlurBmp, { airdropOn = !airdropOn }) {
-                            Canvas(modifier = Modifier.size(22.dp)) { drawAntennaIcon(Color.White) }
-                        }
+        Box(modifier = Modifier.fillMaxSize().blur(popupBlurDp.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .pointerInput(activePopup) {
+                        if (activePopup != null) return@pointerInput
+                        detectVerticalDragGestures(
+                            onDragEnd = { onSwipeProgressEnd() },
+                            onDragCancel = { onSwipeProgressEnd() },
+                            onVerticalDrag = { _, dragAmount -> onSwipeProgressDrag(dragAmount) }
+                        )
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        ToggleCircle(wifiOn, Color(0xFF0A84FF), waterdrop, refraction, tileBlurBmp, { wifiOn = !wifiOn; openWirelessPanel(context, true) }) {
-                            Canvas(modifier = Modifier.size(22.dp)) { drawWifiIcon(Color.White) }
-                        }
-                        Column(modifier = Modifier.size(56.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                MiniToggleDot(cellularOn, Color(0xFF30D158), waterdrop, refraction, { cellularOn = !cellularOn }) {
-                                    Canvas(modifier = Modifier.size(13.dp)) { drawSignalBars(Color.White) }
-                                }
-                                MiniToggleDot(bluetoothOn, Color(0xFF0A84FF), waterdrop, refraction, { bluetoothOn = !bluetoothOn; openWirelessPanel(context, false) }) {
-                                    Text("B", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                MiniToggleDot(false, Color(0xFF30D158), waterdrop, refraction, {}) {
-                                    Canvas(modifier = Modifier.size(12.dp)) { drawCircle(Color.White.copy(alpha = 0.78f), style = Stroke(1.5.dp.toPx())) }
-                                }
-                                MiniToggleDot(false, Color(0xFF0A84FF), waterdrop, refraction, {}) {
-                                    Canvas(modifier = Modifier.size(12.dp)) { drawAntennaIcon(Color.White.copy(alpha = 0.78f)) }
-                                }
-                            }
-                        }
+                    .padding(start = 18.dp, end = 26.dp, top = 8.dp, bottom = 58.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    GlassCircleButton(38.dp, fillAlpha, borderAlpha, waterdrop, refraction, tileBlurBmp, onClick = onDismiss) {
+                        Canvas(modifier = Modifier.size(18.dp)) { drawPowerIcon(Color.White) }
                     }
                 }
 
-                Column(
-                    modifier = Modifier.weight(1f).aspectRatio(1f)
-                        .waterdropGlass(28.dp, fillAlpha, borderAlpha, waterdrop, refraction = refraction, backdropBitmap = tileBlurBmp)
-                        .clickable { SystemMediaHelper.openMusicApp(context) }.padding(14.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-                        Box(
-                            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(
-                                Brush.linearGradient(
-                                    if (isPlaying) listOf(Color(0xFFFA2D48), Color(0xFFFF6A88))
-                                    else listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.10f))
-                                )
-                            ),
-                            contentAlignment = Alignment.Center
-                        ) { Text("♫", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
-                        Box(modifier = Modifier.size(30.dp).waterdropGlass(15.dp, fillAlpha + 0.04f, borderAlpha * 0.7f, waterdrop, refraction = refraction), contentAlignment = Alignment.Center) {
-                            Canvas(modifier = Modifier.size(15.dp)) { drawAntennaIcon(Color.White) }
-                        }
-                    }
-                    Column {
-                        Text(if (isPlaying) "Now Playing" else "Music", color = Color.White, fontSize = 14.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text(if (isPlaying) "Active Audio" else "Tap to play", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, maxLines = 1)
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("◀◀", color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, modifier = Modifier.clickable { SystemMediaHelper.sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS) }.padding(4.dp))
-                        Text(if (isPlaying) "❚❚" else "▶", color = Color.White, fontSize = 22.sp, modifier = Modifier.clickable { SystemMediaHelper.sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); isPlaying = !isPlaying }.padding(4.dp))
-                        Text("▶▶", color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, modifier = Modifier.clickable { SystemMediaHelper.sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_NEXT) }.padding(4.dp))
-                    }
-                }
-            }
-
-            // Row 2: Rotation, Silent, Focus + Rubber-Band Sliders
-            Row(modifier = Modifier.fillMaxWidth().height(152.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        GlassCircleTile(Modifier.weight(1f), rotationLockOn, Color(0xFF30D158).copy(alpha = 0.55f), fillAlpha, borderAlpha, waterdrop, refraction, tileBlurBmp, { rotationLockOn = !rotationLockOn }) {
-                            Canvas(modifier = Modifier.size(26.dp)) {
-                                drawArc(Color.White, 30f, 300f, false, style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round))
-                                drawRoundRect(Color.White, Offset(size.width * 0.34f, size.height * 0.42f), Size(size.width * 0.32f, size.height * 0.26f), CornerRadius(3.dp.toPx()))
-                            }
-                        }
-                        GlassCircleTile(Modifier.weight(1f), silentOn, Color(0xFFFF453A).copy(alpha = 0.55f), fillAlpha, borderAlpha, waterdrop, refraction, tileBlurBmp, { silentOn = !silentOn }) {
-                            Canvas(modifier = Modifier.size(26.dp)) { drawBellIcon(Color.White) }
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(68.dp)
-                            .waterdropGlass(34.dp, fillAlpha, borderAlpha, waterdrop, if (focusOn) Color(0xFF5E5CE6).copy(alpha = 0.52f) else Color.Transparent, refraction, backdropBitmap = tileBlurBmp)
-                            .clickable { focusOn = !focusOn }.padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
+                // Row 1: Connectivity Tile + Music Tile
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(
+                        modifier = Modifier.weight(1f).aspectRatio(1f)
+                            .waterdropGlass(28.dp, fillAlpha, borderAlpha, waterdrop, refraction = refraction, backdropBitmap = tileBlurBmp)
+                            .combinedClickable(
+                                onClick = { activePopup = CcPopupType.CONNECTIVITY },
+                                onLongClick = { activePopup = CcPopupType.CONNECTIVITY }
+                            )
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Box(modifier = Modifier.size(42.dp).waterdropGlass(21.dp, fillAlpha + 0.08f, borderAlpha * 0.7f, waterdrop, refraction = refraction), contentAlignment = Alignment.Center) {
-                            Canvas(modifier = Modifier.size(20.dp)) { drawMoonIcon(Color.White) }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            ToggleCircle(
+                                active = airplaneOn, activeColor = Color(0xFFFF9500), waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp,
+                                onClick = { airplaneOn = !airplaneOn },
+                                onLongClick = { openSettingsAction(context, Settings.ACTION_AIRPLANE_MODE_SETTINGS) }
+                            ) { Canvas(modifier = Modifier.size(22.dp)) { drawAirplaneIcon(Color.White) } }
+
+                            ToggleCircle(
+                                active = airdropOn, activeColor = Color(0xFF0A84FF), waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp,
+                                onClick = { airdropOn = !airdropOn },
+                                onLongClick = { activePopup = CcPopupType.AIRDROP }
+                            ) { Canvas(modifier = Modifier.size(22.dp)) { drawAntennaIcon(Color.White) } }
                         }
-                        Text("Focus ⌄", color = Color.White, fontSize = 15.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.SemiBold, maxLines = 1)
+
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            ToggleCircle(
+                                active = wifiOn, activeColor = Color(0xFF0A84FF), waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp,
+                                onClick = { wifiOn = !wifiOn },
+                                onLongClick = { openWirelessPanel(context, true) }
+                            ) { Canvas(modifier = Modifier.size(22.dp)) { drawWifiIcon(Color.White) } }
+
+                            Column(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { activePopup = CcPopupType.CONNECTIVITY },
+                                verticalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    MiniToggleDot(cellularOn, Color(0xFF30D158), waterdrop, refraction) {
+                                        Canvas(modifier = Modifier.size(13.dp)) { drawSignalBars(Color.White) }
+                                    }
+                                    MiniToggleDot(bluetoothOn, Color(0xFF0A84FF), waterdrop, refraction) {
+                                        Text("B", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    MiniToggleDot(hotspotOn, Color(0xFF30D158), waterdrop, refraction) {
+                                        Canvas(modifier = Modifier.size(12.dp)) { drawCircle(Color.White.copy(alpha = 0.82f), style = Stroke(1.5.dp.toPx())) }
+                                    }
+                                    MiniToggleDot(airdropOn, Color(0xFF0A84FF), waterdrop, refraction) {
+                                        Canvas(modifier = Modifier.size(12.dp)) { drawAntennaIcon(Color.White.copy(alpha = 0.82f)) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f).aspectRatio(1f)
+                            .waterdropGlass(28.dp, fillAlpha, borderAlpha, waterdrop, refraction = refraction, backdropBitmap = tileBlurBmp)
+                            .combinedClickable(
+                                onClick = { activePopup = CcPopupType.MUSIC },
+                                onLongClick = { activePopup = CcPopupType.MUSIC }
+                            )
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                            Box(
+                                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(
+                                    Brush.linearGradient(
+                                        if (isPlaying) listOf(Color(0xFFFA2D48), Color(0xFFFF6A88))
+                                        else listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.10f))
+                                    )
+                                ),
+                                contentAlignment = Alignment.Center
+                            ) { Text("♫", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+                            Box(modifier = Modifier.size(30.dp).waterdropGlass(15.dp, fillAlpha + 0.04f, borderAlpha * 0.7f, waterdrop, refraction = refraction), contentAlignment = Alignment.Center) {
+                                Canvas(modifier = Modifier.size(15.dp)) { drawAntennaIcon(Color.White) }
+                            }
+                        }
+                        Column {
+                            Text(if (isPlaying) "Now Playing" else "Music", color = Color.White, fontSize = 14.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(if (isPlaying) "Tap to expand" else "Tap to open player", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, maxLines = 1)
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("◀◀", color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, modifier = Modifier.clickable { SystemMediaHelper.sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS) }.padding(4.dp))
+                            Text(if (isPlaying) "❚❚" else "▶", color = Color.White, fontSize = 22.sp, modifier = Modifier.clickable { SystemMediaHelper.sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); isPlaying = !isPlaying }.padding(4.dp))
+                            Text("▶▶", color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, modifier = Modifier.clickable { SystemMediaHelper.sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_NEXT) }.padding(4.dp))
+                        }
                     }
                 }
 
-                Row(modifier = Modifier.weight(1f).fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    RubberBandVerticalSlider(
-                        value = brightness,
-                        onValueChange = { newVal ->
-                            brightness = newVal
-                            if (!SystemBrightnessHelper.canWriteSettings(context) && !askedWritePerm) {
-                                askedWritePerm = true; SystemBrightnessHelper.openWriteSettingsPage(context)
+                // Row 2: Rotation, Silent, Focus + Brightness & Volume Sliders
+                Row(modifier = Modifier.fillMaxWidth().height(152.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            GlassCircleTile(
+                                modifier = Modifier.weight(1f), active = rotationLockOn, activeTint = Color(0xFF30D158).copy(alpha = 0.55f),
+                                fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp,
+                                onClick = { rotationLockOn = !rotationLockOn; toggleAutoRotateSafe(context, rotationLockOn) },
+                                onLongClick = { openSettingsAction(context, Settings.ACTION_DISPLAY_SETTINGS) }
+                            ) {
+                                Canvas(modifier = Modifier.size(26.dp)) {
+                                    drawArc(Color.White, 30f, 300f, false, style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round))
+                                    drawRoundRect(Color.White, Offset(size.width * 0.34f, size.height * 0.42f), Size(size.width * 0.32f, size.height * 0.26f), CornerRadius(3.dp.toPx()))
+                                }
                             }
-                            SystemBrightnessHelper.setBrightness(context, newVal)
-                        },
-                        fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp,
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                    ) { Canvas(modifier = Modifier.size(24.dp)) { drawSunIcon(Color(0xFFFFCC00)) } }
+                            GlassCircleTile(
+                                modifier = Modifier.weight(1f), active = silentOn, activeTint = Color(0xFFFF453A).copy(alpha = 0.55f),
+                                fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp,
+                                onClick = { silentOn = !silentOn; toggleSilentModeSafe(context, silentOn) },
+                                onLongClick = { openSettingsAction(context, Settings.ACTION_SOUND_SETTINGS) }
+                            ) { Canvas(modifier = Modifier.size(26.dp)) { drawBellIcon(Color.White) } }
+                        }
 
-                    RubberBandVerticalSlider(
-                        value = volume,
-                        onValueChange = { newVal -> volume = newVal; SystemVolumeHelper.setVolume(context, newVal) },
-                        fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp,
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                    ) { Canvas(modifier = Modifier.size(24.dp)) { drawVolumeIcon(Color(0xFF0A84FF)) } }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(68.dp)
+                                .waterdropGlass(34.dp, fillAlpha, borderAlpha, waterdrop, if (focusOn) Color(0xFF5E5CE6).copy(alpha = 0.58f) else Color.Transparent, refraction, backdropBitmap = tileBlurBmp)
+                                .combinedClickable(
+                                    onClick = { focusOn = !focusOn },
+                                    onLongClick = { activePopup = CcPopupType.FOCUS }
+                                )
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(modifier = Modifier.size(42.dp).waterdropGlass(21.dp, fillAlpha + 0.08f, borderAlpha * 0.7f, waterdrop, refraction = refraction), contentAlignment = Alignment.Center) {
+                                Canvas(modifier = Modifier.size(20.dp)) { drawMoonIcon(Color.White) }
+                            }
+                            Text(if (focusOn) activeFocusName else "Focus ⌄", color = Color.White, fontSize = 14.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                    }
+
+                    Row(modifier = Modifier.weight(1f).fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        RubberBandVerticalSlider(
+                            value = brightness,
+                            onValueChange = { newVal ->
+                                brightness = newVal
+                                if (!SystemBrightnessHelper.canWriteSettings(context) && !askedWritePerm) {
+                                    askedWritePerm = true; SystemBrightnessHelper.openWriteSettingsPage(context)
+                                }
+                                SystemBrightnessHelper.setBrightness(context, newVal)
+                            },
+                            onLongClick = { activePopup = CcPopupType.DISPLAY },
+                            fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp,
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                        ) { Canvas(modifier = Modifier.size(24.dp)) { drawSunIcon(Color(0xFFFFCC00)) } }
+
+                        RubberBandVerticalSlider(
+                            value = volume,
+                            onValueChange = { newVal -> volume = newVal; SystemVolumeHelper.setVolume(context, newVal) },
+                            onLongClick = { activePopup = CcPopupType.SOUND },
+                            fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp,
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                        ) { Canvas(modifier = Modifier.size(24.dp)) { drawVolumeIcon(Color(0xFF0A84FF)) } }
+                    }
+                }
+
+                // Row 3: Flashlight, Timer, Calculator, Camera
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    GlassCircleTile(
+                        Modifier.weight(1f), torchOn, Color(0xFF0A84FF).copy(alpha = 0.55f), fillAlpha, borderAlpha, waterdrop, refraction, tileBlurBmp,
+                        onClick = onToggleTorch,
+                        onLongClick = { activePopup = CcPopupType.FLASHLIGHT }
+                    ) { Canvas(modifier = Modifier.size(26.dp)) { drawFlashlightIcon(Color.White) } }
+
+                    GlassCircleTile(
+                        Modifier.weight(1f), timerActive, Color(0xFFFF9500).copy(alpha = 0.55f), fillAlpha, borderAlpha, waterdrop, refraction, tileBlurBmp,
+                        onClick = { timerActive = !timerActive },
+                        onLongClick = { activePopup = CcPopupType.TIMER }
+                    ) { Canvas(modifier = Modifier.size(26.dp)) { drawTimerIcon(Color.White) } }
+
+                    GlassCircleTile(
+                        Modifier.weight(1f), false, fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp,
+                        onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALCULATOR).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
+                        onLongClick = { openSettingsAction(context, Settings.ACTION_APPLICATION_SETTINGS) }
+                    ) { Canvas(modifier = Modifier.size(26.dp)) { drawCalculatorIcon(Color.White) } }
+
+                    GlassCircleTile(
+                        Modifier.weight(1f), false, fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp,
+                        onClick = { openSettingsAction(context, MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA) },
+                        onLongClick = { activePopup = CcPopupType.CAMERA }
+                    ) { Canvas(modifier = Modifier.size(26.dp)) { drawCameraIcon(Color.White) } }
+                }
+
+                // Row 4: Screen Mirroring & Settings
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    GlassCircleTile(
+                        Modifier.weight(1f), mirrorOn, Color(0xFF0A84FF).copy(alpha = 0.55f), fillAlpha, borderAlpha, waterdrop, refraction, tileBlurBmp,
+                        onClick = { mirrorOn = !mirrorOn },
+                        onLongClick = { openSettingsAction(context, Settings.ACTION_CAST_SETTINGS) }
+                    ) { Canvas(modifier = Modifier.size(26.dp)) { drawMirrorIcon(Color.White) } }
+
+                    GlassCircleTile(
+                        Modifier.weight(1f), false, fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp,
+                        onClick = { onDismiss(); onOpenSettings() },
+                        onLongClick = { openSettingsAction(context, Settings.ACTION_SETTINGS) }
+                    ) { Text("⚙", color = Color.White, fontSize = 24.sp) }
+
+                    Spacer(modifier = Modifier.weight(1f))
+                    Spacer(modifier = Modifier.weight(1f))
                 }
             }
 
-            // Row 3 & Row 4: Utility Waterdrop Circles with per-icon backdrop blur
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                GlassCircleTile(Modifier.weight(1f), torchOn, Color(0xFF0A84FF).copy(alpha = 0.55f), fillAlpha, borderAlpha, waterdrop, refraction, tileBlurBmp, onToggleTorch) {
-                    Canvas(modifier = Modifier.size(26.dp)) { drawFlashlightIcon(Color.White) }
+            Column(
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("♥", color = Color.White, fontSize = 12.sp)
+                Text("♫", color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp)
+                Canvas(modifier = Modifier.size(12.dp)) { drawAntennaIcon(Color.White.copy(alpha = 0.55f)) }
+            }
+
+            Box(
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(50.dp)
+                    .pointerInput(activePopup) {
+                        if (activePopup != null) return@pointerInput
+                        detectVerticalDragGestures(
+                            onDragEnd = { onSwipeProgressEnd() },
+                            onDragCancel = { onSwipeProgressEnd() },
+                            onVerticalDrag = { change, dragAmount -> change.consume(); onSwipeProgressDrag(dragAmount) }
+                        )
+                    }
+            )
+        }
+
+        // Expanded iPhone-Style Popups
+        activePopup?.let { popup ->
+            val popScale = remember(popup) { Animatable(0.82f) }
+            val popAlpha = remember(popup) { Animatable(0f) }
+            LaunchedEffect(popup) { popScale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)) }
+            LaunchedEffect(popup) { popAlpha.animateTo(1f, spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMedium)) }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.34f * popAlpha.value))
+                    .clickable { activePopup = null }
+                    .padding(horizontal = 24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { scaleX = popScale.value; scaleY = popScale.value; alpha = popAlpha.value }
+                        .waterdropGlass(34.dp, (fillAlpha + 0.10f).coerceAtMost(0.52f), borderAlpha, waterdrop, Color(0xFF141820).copy(alpha = 0.42f), refraction, backdropBitmap = tileBlurBmp)
+                        .clickable(enabled = false) {}
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    when (popup) {
+                        CcPopupType.CONNECTIVITY -> {
+                            Text("Connectivity", color = Color.White, fontSize = 18.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold)
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                PopupCircleAction("Airplane", if (airplaneOn) "On" else "Off", airplaneOn, Color(0xFFFF9500), { airplaneOn = !airplaneOn }, { openSettingsAction(context, Settings.ACTION_AIRPLANE_MODE_SETTINGS) }) {
+                                    Canvas(Modifier.size(24.dp)) { drawAirplaneIcon(Color.White) }
+                                }
+                                PopupCircleAction("Mobile Data", if (cellularOn) "5G On" else "Off", cellularOn, Color(0xFF30D158), { cellularOn = !cellularOn }, { openSettingsAction(context, Settings.ACTION_WIRELESS_SETTINGS) }) {
+                                    Canvas(Modifier.size(20.dp)) { drawSignalBars(Color.White) }
+                                }
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                PopupCircleAction("Wi-Fi", if (wifiOn) "Connected" else "Off", wifiOn, Color(0xFF0A84FF), { wifiOn = !wifiOn }, { openWirelessPanel(context, true) }) {
+                                    Canvas(Modifier.size(24.dp)) { drawWifiIcon(Color.White) }
+                                }
+                                PopupCircleAction("Bluetooth", if (bluetoothOn) "On" else "Off", bluetoothOn, Color(0xFF0A84FF), { bluetoothOn = !bluetoothOn }, { openWirelessPanel(context, false) }) {
+                                    Text("B", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                PopupCircleAction("AirDrop", if (airdropOn) airdropMode else "Off", airdropOn, Color(0xFF0A84FF), { airdropOn = !airdropOn }, { activePopup = CcPopupType.AIRDROP }) {
+                                    Canvas(Modifier.size(22.dp)) { drawAntennaIcon(Color.White) }
+                                }
+                                PopupCircleAction("Hotspot", if (hotspotOn) "Discoverable" else "Off", hotspotOn, Color(0xFF30D158), { hotspotOn = !hotspotOn }, { openSettingsAction(context, Settings.ACTION_WIRELESS_SETTINGS) }) {
+                                    Canvas(Modifier.size(22.dp)) { drawCircle(Color.White, style = Stroke(2.2.dp.toPx())) }
+                                }
+                            }
+                            Text("Tap to toggle • Long-press for settings", color = Color.White.copy(0.65f), fontSize = 11.sp)
+                        }
+
+                        CcPopupType.MUSIC -> {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).background(
+                                        Brush.linearGradient(listOf(Color(0xFFFA2D48), Color(0xFFFF6A88), Color(0xFF5856D6)))
+                                    ).clickable { SystemMediaHelper.openMusicApp(context); activePopup = null },
+                                    contentAlignment = Alignment.Center
+                                ) { Text("♫", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold) }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("iPhone Audio", color = Color(0xFF64D2FF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text(if (isPlaying) "Now Playing" else "Not Playing", color = Color.White, fontSize = 18.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold)
+                                    Text("Tap artwork to open Music app", color = Color.White.copy(0.72f), fontSize = 12.sp)
+                                }
+                                Box(
+                                    modifier = Modifier.size(36.dp).clip(CircleShape).background(Color.White.copy(0.18f)).clickable { openSettingsAction(context, Settings.ACTION_BLUETOOTH_SETTINGS) },
+                                    contentAlignment = Alignment.Center
+                                ) { Canvas(Modifier.size(18.dp)) { drawAntennaIcon(Color.White) } }
+                            }
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Slider(value = musicProgress, onValueChange = { musicProgress = it }, valueRange = 0f..1f)
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("1:12", color = Color.White.copy(0.65f), fontSize = 11.sp)
+                                    Text("-2:34", color = Color.White.copy(0.65f), fontSize = 11.sp)
+                                }
+                            }
+                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                                Text("◀◀", color = Color.White, fontSize = 24.sp, modifier = Modifier.clip(CircleShape).clickable { SystemMediaHelper.sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS) }.padding(12.dp))
+                                Box(
+                                    modifier = Modifier.size(60.dp).clip(CircleShape).background(Color.White.copy(0.20f))
+                                        .clickable { SystemMediaHelper.sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); isPlaying = !isPlaying },
+                                    contentAlignment = Alignment.Center
+                                ) { Text(if (isPlaying) "❚❚" else "▶", color = Color.White, fontSize = 26.sp) }
+                                Text("▶▶", color = Color.White, fontSize = 24.sp, modifier = Modifier.clip(CircleShape).clickable { SystemMediaHelper.sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_NEXT) }.padding(12.dp))
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Canvas(Modifier.size(18.dp)) { drawVolumeIcon(Color.White.copy(0.8f)) }
+                                Slider(value = volume, onValueChange = { volume = it; SystemVolumeHelper.setVolume(context, it) }, valueRange = 0f..1f, modifier = Modifier.weight(1f))
+                            }
+                        }
+
+                        CcPopupType.FOCUS -> {
+                            Text("Focus Modes", color = Color.White, fontSize = 18.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold)
+                            listOf("Do Not Disturb", "Personal", "Work", "Sleep").forEach { mode ->
+                                val sel = focusOn && activeFocusName == mode
+                                PopupMenuRow(mode, sel, Color(0xFF5E5CE6)) {
+                                    activeFocusName = mode; focusOn = true; activePopup = null
+                                }
+                            }
+                        }
+
+                        CcPopupType.AIRDROP -> {
+                            Text("AirDrop Receiving", color = Color.White, fontSize = 18.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold)
+                            listOf("Receiving Off", "Contacts Only", "Everyone for 10 Minutes").forEach { mode ->
+                                val sel = (mode == "Receiving Off" && !airdropOn) || (airdropOn && airdropMode == mode)
+                                PopupMenuRow(mode, sel, Color(0xFF0A84FF)) {
+                                    if (mode == "Receiving Off") airdropOn = false else { airdropOn = true; airdropMode = mode }
+                                    activePopup = null
+                                }
+                            }
+                        }
+
+                        CcPopupType.FLASHLIGHT -> {
+                            Text("Flashlight Intensity", color = Color.White, fontSize = 18.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold)
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                (4 downTo 1).forEach { lvl ->
+                                    val lit = torchOn && torchLevel >= lvl
+                                    Box(
+                                        modifier = Modifier.width(120.dp).height(34.dp).clip(RoundedCornerShape(14.dp))
+                                            .background(if (lit) Color.White.copy(0.92f) else Color.White.copy(0.18f))
+                                            .clickable {
+                                                torchLevel = lvl
+                                                setTorchStrengthSafe(context, lvl)
+                                                if (!torchOn) onToggleTorch()
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) { Text("Level $lvl", color = if (lit) Color.Black else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                                }
+                                PopupMenuRow(if (torchOn) "Turn Off" else "Turn On", torchOn, Color(0xFF0A84FF)) { onToggleTorch(); activePopup = null }
+                            }
+                        }
+
+                        CcPopupType.TIMER -> {
+                            Text("Quick Timer Menu", color = Color.White, fontSize = 18.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold)
+                            listOf("1 Minute" to 60, "5 Minutes" to 300, "10 Minutes" to 600, "15 Minutes" to 900, "30 Minutes" to 1800).forEach { (lbl, sec) ->
+                                PopupMenuRow("Start $lbl", false, Color(0xFFFF9500)) {
+                                    timerActive = true; startTimerPreset(context, sec, lbl); activePopup = null
+                                }
+                            }
+                        }
+
+                        CcPopupType.CAMERA -> {
+                            Text("Camera Quick Menu", color = Color.White, fontSize = 18.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold)
+                            PopupMenuRow("Take Photo", false, Color(0xFF0A84FF)) { openSettingsAction(context, MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA); activePopup = null }
+                            PopupMenuRow("Record Video", false, Color(0xFFFF453A)) { openSettingsAction(context, MediaStore.INTENT_ACTION_VIDEO_CAMERA); activePopup = null }
+                        }
+
+                        CcPopupType.DISPLAY -> {
+                            Text("Display Brightness", color = Color.White, fontSize = 18.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold)
+                            Slider(value = brightness, onValueChange = { brightness = it; SystemBrightnessHelper.setBrightness(context, it) }, valueRange = 0.05f..1f)
+                            PopupMenuRow("Open Display Settings", false, Color(0xFF0A84FF)) { openSettingsAction(context, Settings.ACTION_DISPLAY_SETTINGS); activePopup = null }
+                        }
+
+                        CcPopupType.SOUND -> {
+                            Text("Media Volume", color = Color.White, fontSize = 18.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold)
+                            Slider(value = volume, onValueChange = { volume = it; SystemVolumeHelper.setVolume(context, it) }, valueRange = 0f..1f)
+                            PopupMenuRow("Open Sound Settings", false, Color(0xFF0A84FF)) { openSettingsAction(context, Settings.ACTION_SOUND_SETTINGS); activePopup = null }
+                        }
+                    }
                 }
-                GlassCircleTile(Modifier.weight(1f), false, fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp, onClick = {
-                    runCatching { context.startActivity(Intent(AlarmClock.ACTION_SET_TIMER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                }) { Canvas(modifier = Modifier.size(26.dp)) { drawTimerIcon(Color.White) } }
-                GlassCircleTile(Modifier.weight(1f), false, fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp, onClick = {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALCULATOR).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                }) { Canvas(modifier = Modifier.size(26.dp)) { drawCalculatorIcon(Color.White) } }
-                GlassCircleTile(Modifier.weight(1f), false, fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp, onClick = {
-                    runCatching { context.startActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                }) { Canvas(modifier = Modifier.size(26.dp)) { drawCameraIcon(Color.White) } }
-            }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                GlassCircleTile(Modifier.weight(1f), false, fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp, onClick = {
-                    runCatching { context.startActivity(Intent(Settings.ACTION_CAST_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                }) { Canvas(modifier = Modifier.size(26.dp)) { drawMirrorIcon(Color.White) } }
-                GlassCircleTile(Modifier.weight(1f), false, fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp, onClick = {
-                    onDismiss(); onOpenSettings()
-                }) { Text("⚙", color = Color.White, fontSize = 24.sp) }
-                Spacer(modifier = Modifier.weight(1f))
-                Spacer(modifier = Modifier.weight(1f))
             }
         }
+    }
+}
 
-        Column(
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text("♥", color = Color.White, fontSize = 12.sp)
-            Text("♫", color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp)
-            Canvas(modifier = Modifier.size(12.dp)) { drawAntennaIcon(Color.White.copy(alpha = 0.55f)) }
-        }
-
-        // Invisible bottom swipe-up gesture zone (visible white bar removed as requested!)
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PopupCircleAction(
+    label: String,
+    status: String,
+    active: Boolean,
+    activeColor: Color,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    icon: @Composable () -> Unit
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.width(110.dp)) {
         Box(
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(50.dp)
-                .pointerInput(Unit) {
-                    detectVerticalDragGestures(
-                        onDragEnd = { onSwipeProgressEnd() },
-                        onDragCancel = { onSwipeProgressEnd() },
-                        onVerticalDrag = { change, dragAmount -> change.consume(); onSwipeProgressDrag(dragAmount) }
-                    )
-                }
-        )
+            modifier = Modifier.size(62.dp).clip(CircleShape)
+                .background(if (active) activeColor else Color.White.copy(alpha = 0.18f))
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            contentAlignment = Alignment.Center
+        ) { icon() }
+        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(status, color = Color.White.copy(0.68f), fontSize = 11.sp, maxLines = 1)
     }
 }
 
 @Composable
-private fun RubberBandVerticalSlider(value: Float, onValueChange: (Float) -> Unit, fillAlpha: Float, borderAlpha: Float, waterdrop: Float, refraction: Float, blurBmp: ImageBitmap?, modifier: Modifier = Modifier, icon: @Composable () -> Unit) {
+private fun PopupMenuRow(label: String, selected: Boolean, accent: Color, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(if (selected) accent.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.15f))
+            .clickable { onClick() }.padding(horizontal = 16.dp, vertical = 12.dp),
+        contentAlignment = Alignment.CenterStart
+    ) { Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+}
+
+@Composable
+private fun RubberBandVerticalSlider(value: Float, onValueChange: (Float) -> Unit, onLongClick: () -> Unit, fillAlpha: Float, borderAlpha: Float, waterdrop: Float, refraction: Float, blurBmp: ImageBitmap?, modifier: Modifier = Modifier, icon: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     var heightPx by remember { mutableIntStateOf(1) }
     val stretchAnim = remember { Animatable(0f) }
@@ -335,7 +649,12 @@ private fun RubberBandVerticalSlider(value: Float, onValueChange: (Float) -> Uni
             }
             .waterdropGlass(28.dp, fillAlpha, borderAlpha, waterdrop, refraction = refraction, backdropBitmap = blurBmp)
             .onSizeChanged { heightPx = it.height.coerceAtLeast(1) }
-            .pointerInput(Unit) { detectTapGestures { offset -> onValueChange(1f - (offset.y / heightPx.toFloat()).coerceIn(0f, 1f)) } }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onLongPress = { onLongClick() },
+                    onTap = { offset -> onValueChange(1f - (offset.y / heightPx.toFloat()).coerceIn(0f, 1f)) }
+                )
+            }
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onDragEnd = { scope.launch { stretchAnim.animateTo(0f, spring(0.45f, Spring.StiffnessMedium)) } },
@@ -356,13 +675,14 @@ private fun RubberBandVerticalSlider(value: Float, onValueChange: (Float) -> Uni
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun GlassCircleTile(modifier: Modifier = Modifier, active: Boolean = false, activeTint: Color = Color(0xFF0A84FF).copy(alpha = 0.55f), fillAlpha: Float = 0.16f, borderAlpha: Float = 0.35f, waterdrop: Float = 0.88f, refraction: Float = 0.85f, blurBmp: ImageBitmap? = null, onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun GlassCircleTile(modifier: Modifier = Modifier, active: Boolean = false, activeTint: Color = Color(0xFF0A84FF).copy(alpha = 0.55f), fillAlpha: Float = 0.16f, borderAlpha: Float = 0.35f, waterdrop: Float = 0.88f, refraction: Float = 0.85f, blurBmp: ImageBitmap? = null, onClick: () -> Unit, onLongClick: () -> Unit = {}, content: @Composable () -> Unit) {
     val scale by animateFloatAsState(if (active) 1.06f else 1f, spring(0.48f, Spring.StiffnessMedium), label = "tileBounce")
     Box(
         modifier = modifier.aspectRatio(1f).graphicsLayer { scaleX = scale; scaleY = scale }
             .waterdropGlass(100.dp, fillAlpha, borderAlpha, waterdrop, if (active) activeTint else Color.Transparent, refraction, backdropBitmap = blurBmp)
-            .clickable { onClick() },
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center
     ) { content() }
 }
@@ -372,23 +692,23 @@ private fun GlassCircleButton(size: Dp, fillAlpha: Float, borderAlpha: Float, wa
     Box(modifier = Modifier.size(size).waterdropGlass(size / 2f, fillAlpha, borderAlpha, waterdrop, refraction = refraction, backdropBitmap = blurBmp).clickable { onClick() }, contentAlignment = Alignment.Center) { content() }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ToggleCircle(active: Boolean, activeColor: Color, waterdrop: Float, refraction: Float, blurBmp: ImageBitmap?, onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun ToggleCircle(active: Boolean, activeColor: Color, waterdrop: Float, refraction: Float, blurBmp: ImageBitmap?, onClick: () -> Unit, onLongClick: () -> Unit = {}, content: @Composable () -> Unit) {
     val scale by animateFloatAsState(if (active) 1.07f else 1f, spring(0.48f, Spring.StiffnessMedium), label = "toggleBounce")
     Box(
         modifier = Modifier.size(56.dp).graphicsLayer { scaleX = scale; scaleY = scale }
             .waterdropGlass(28.dp, 0.16f, 0.42f, waterdrop, if (active) activeColor.copy(alpha = 0.82f) else Color.Transparent, refraction, backdropBitmap = blurBmp)
-            .clickable { onClick() },
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center
     ) { content() }
 }
 
 @Composable
-private fun MiniToggleDot(active: Boolean, activeColor: Color, waterdrop: Float, refraction: Float, onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun MiniToggleDot(active: Boolean, activeColor: Color, waterdrop: Float, refraction: Float, content: @Composable () -> Unit) {
     Box(
         modifier = Modifier.size(25.dp)
-            .waterdropGlass(13.dp, 0.14f, 0.35f, waterdrop, if (active) activeColor.copy(alpha = 0.85f) else Color.Transparent, refraction)
-            .clickable { onClick() },
+            .waterdropGlass(13.dp, 0.14f, 0.35f, waterdrop, if (active) activeColor.copy(alpha = 0.85f) else Color.Transparent, refraction),
         contentAlignment = Alignment.Center
     ) { content() }
 }
