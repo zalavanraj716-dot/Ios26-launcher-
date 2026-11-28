@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -45,6 +46,8 @@ fun ControlCenterView(
     onScannerClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+
     var airplaneOn by remember { mutableStateOf(false) }
     var airdropOn by remember { mutableStateOf(false) }
     var wifiOn by remember { mutableStateOf(true) }
@@ -56,8 +59,12 @@ fun ControlCenterView(
     var flashlightOn by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
 
-    var brightness by remember { mutableFloatStateOf(0.45f) }
-    var volume by remember { mutableFloatStateOf(0.50f) }
+    var brightness by remember {
+        mutableFloatStateOf(SystemBrightnessHelper.getCurrentBrightness(context))
+    }
+    var volume by remember {
+        mutableFloatStateOf(SystemVolumeHelper.getCurrentVolume(context))
+    }
 
     val glassBrush = Brush.verticalGradient(
         colors = listOf(
@@ -85,7 +92,6 @@ fun ControlCenterView(
                 .padding(start = 18.dp, end = 26.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Top bar: + button & Power button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -112,7 +118,6 @@ fun ControlCenterView(
                 }
             }
 
-            // Status strip: Wi-Fi & Battery
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -152,12 +157,10 @@ fun ControlCenterView(
                 }
             }
 
-            // Row 1: 2x2 Connectivity Tile + 2x2 Media Player Tile
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Connectivity 2x2 Card
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -207,7 +210,6 @@ fun ControlCenterView(
                             }
                         }
 
-                        // Mini 2x2 Cluster (Cellular, Bluetooth, Hotspot, NFC)
                         Column(
                             modifier = Modifier.size(56.dp),
                             verticalArrangement = Arrangement.SpaceBetween
@@ -252,7 +254,6 @@ fun ControlCenterView(
                     }
                 }
 
-                // Media Player 2x2 Card
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -322,7 +323,6 @@ fun ControlCenterView(
                 }
             }
 
-            // Row 2: Left (Rotation, Silent, Focus Pill) + Right (Brightness & Volume Sliders)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -339,7 +339,6 @@ fun ControlCenterView(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        // Rotation Lock Circle
                         GlassCircleTile(
                             modifier = Modifier.weight(1f),
                             active = rotationLockOn,
@@ -365,7 +364,6 @@ fun ControlCenterView(
                             }
                         }
 
-                        // Silent Bell Circle
                         GlassCircleTile(
                             modifier = Modifier.weight(1f),
                             active = silentOn,
@@ -380,7 +378,6 @@ fun ControlCenterView(
                         }
                     }
 
-                    // Focus Wide Pill
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -417,7 +414,6 @@ fun ControlCenterView(
                     }
                 }
 
-                // Right Half: Brightness & Volume Vertical Pill Sliders
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -426,7 +422,13 @@ fun ControlCenterView(
                 ) {
                     VerticalGlassSlider(
                         value = brightness,
-                        onValueChange = { brightness = it },
+                        onValueChange = { newVal ->
+                            brightness = newVal
+                            if (!SystemBrightnessHelper.canWriteSettings(context)) {
+                                SystemBrightnessHelper.openWriteSettingsPage(context)
+                            }
+                            SystemBrightnessHelper.setBrightness(context, newVal)
+                        },
                         fillAlpha = fillAlpha,
                         borderAlpha = borderAlpha,
                         modifier = Modifier
@@ -440,7 +442,10 @@ fun ControlCenterView(
 
                     VerticalGlassSlider(
                         value = volume,
-                        onValueChange = { volume = it },
+                        onValueChange = { newVal ->
+                            volume = newVal
+                            SystemVolumeHelper.setVolume(context, newVal)
+                        },
                         fillAlpha = fillAlpha,
                         borderAlpha = borderAlpha,
                         modifier = Modifier
@@ -454,7 +459,6 @@ fun ControlCenterView(
                 }
             }
 
-            // Row 3: 4 Quick Utility Circles (Flashlight, Timer, Calculator, Camera)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -512,7 +516,6 @@ fun ControlCenterView(
                 }
             }
 
-            // Row 4: Screen Mirroring & QR Scanner
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -546,7 +549,6 @@ fun ControlCenterView(
             }
         }
 
-        // Right-edge floating page indicator icons (Heart, Music, Signal)
         Column(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
@@ -693,7 +695,6 @@ private fun MiniToggleDot(
     }
 }
 
-// Lightweight vector drawings so no external icon library is required
 private fun DrawScope.drawPowerIcon(color: Color) {
     val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
     drawArc(color, startAngle = -60f, sweepAngle = 300f, useCenter = false, style = stroke)
