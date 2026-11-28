@@ -8,6 +8,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -382,6 +384,22 @@ fun IosTodayWidgetPage(
                 LiquidGlassSurface(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            var totalY = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = { totalY = 0f },
+                                onDragEnd = {
+                                    if (totalY > 140f) {
+                                        openedWidget = null
+                                        showWidgetGallery = false
+                                    }
+                                    totalY = 0f
+                                },
+                                onVerticalDrag = { _, dragAmount ->
+                                    if (dragAmount > 0f) totalY += dragAmount
+                                }
+                            )
+                        }
                         .clickable(enabled = false) {},
                     cornerRadius = 30.dp,
                     glassAlpha = (lockState.glassAlpha + 0.08f).coerceAtMost(0.50f),
@@ -482,6 +500,12 @@ fun IosTodayWidgetPage(
                         }
 
                         // Live Adjustable Blur & Glass Controls inside every Widget view
+                        Text("Widget Waterdrop Effect: ${(lockState.waterdropIntensity * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Slider(
+                            value = lockState.waterdropIntensity,
+                            onValueChange = { onUpdateLockState(lockState.copy(waterdropIntensity = it.coerceIn(0f, 1f))) },
+                            valueRange = 0f..1f
+                        )
                         Text("Widget Backdrop Blur: ${lockState.backdropBlurDp.toInt()}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Slider(
                             value = lockState.backdropBlurDp,

@@ -37,385 +37,206 @@ import java.util.*
 
 @Composable
 fun TallClockLockView(
-lockState: LockCustomState,
-onUpdateLockState: (LockCustomState) -> Unit,
-torchOn: Boolean,
-onToggleTorch: () -> Unit,
-onOpenCalc: () -> Unit,
-onOpenTimer: () -> Unit,
-onUnlock: () -> Unit
+    lockState: LockCustomState,
+    onUpdateLockState: (LockCustomState) -> Unit,
+    torchOn: Boolean,
+    onToggleTorch: () -> Unit,
+    onOpenCalc: () -> Unit,
+    onOpenTimer: () -> Unit,
+    onUnlock: () -> Unit
 ) {
-val context = LocalContext.current
-val density = LocalDensity.current
-var customizing by remember { mutableStateOf(false) }
-var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-var batteryPct by remember { mutableIntStateOf(readBatteryLevel(context)) }
-var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    var customizing by remember { mutableStateOf(false) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var batteryPct by remember { mutableIntStateOf(readBatteryLevel(context)) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
 
-val unlockThresholdPx = with(density) { 125.dp.toPx() }
-val smoothOffsetY by animateFloatAsState(
-targetValue = dragOffsetY,
-animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
-label = "lockDragY"
-)
-val unlockProgress = (-smoothOffsetY / (unlockThresholdPx * 1.8f)).coerceIn(0f, 1f)
+    val unlockThresholdPx = with(density) { 125.dp.toPx() }
+    val smoothOffsetY by animateFloatAsState(
+        targetValue = dragOffsetY,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+        label = "lockDragY"
+    )
+    val unlockProgress = (-smoothOffsetY / (unlockThresholdPx * 1.8f)).coerceIn(0f, 1f)
 
-LaunchedEffect(Unit) {
-while (true) {
-nowMillis = System.currentTimeMillis()
-batteryPct = readBatteryLevel(context)
-delay(5_000L)
-}
-}
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMillis = System.currentTimeMillis()
+            batteryPct = readBatteryLevel(context)
+            delay(5_000L)
+        }
+    }
 
-val dateObj = remember(nowMillis) { Date(nowMillis) }
-val topDate = remember(nowMillis) { SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(dateObj) }
-val subDate = remember(nowMillis) { SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(dateObj) }
-val hhmm = remember(nowMillis) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(dateObj) }
-val clockFont = rememberIosClockFont()
-val iosTextFont = rememberIosTextFont(semiBold = true)
+    val dateObj = remember(nowMillis) { Date(nowMillis) }
+    val topDate = remember(nowMillis) { SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(dateObj) }
+    val subDate = remember(nowMillis) { SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(dateObj) }
+    val hhmm = remember(nowMillis) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(dateObj) }
+    val clockFont = rememberIosClockFont()
+    val iosTextFont = rememberIosTextFont(semiBold = true)
 
-Box(
-modifier = Modifier
-.fillMaxSize()
-.graphicsLayer {
-translationY = smoothOffsetY
-alpha = (1f - unlockProgress * 0.72f).coerceIn(0.2f, 1f)
-val sc = 1f - unlockProgress * 0.04f
-scaleX = sc
-scaleY = sc
-}
-.pointerInput(customizing) {
-if (customizing) return@pointerInput
-detectVerticalDragGestures(
-onDragEnd = {
-if (-dragOffsetY > unlockThresholdPx) {
-onUnlock()
-}
-dragOffsetY = 0f
-},
-onDragCancel = { dragOffsetY = 0f },
-onVerticalDrag = { change, dragAmount ->
-if (dragOffsetY + dragAmount < 0f || dragOffsetY < 0f) {
-change.consume()
-dragOffsetY = (dragOffsetY + dragAmount).coerceAtMost(0f)
-}
-}
-)
-}
-.statusBarsPadding()
-.navigationBarsPadding()
-.padding(horizontal = 20.dp, vertical = 10.dp)
-) {
-Column(
-modifier = Modifier.fillMaxSize(),
-verticalArrangement = Arrangement.SpaceBetween
-) {
-// Clean top Customize pill ONLY (no duplicate time or battery)
-Row(
-modifier = Modifier.fillMaxWidth(),
-horizontalArrangement = Arrangement.Center,
-verticalAlignment = Alignment.CenterVertically
-) {
-LiquidGlassSurface(
-cornerRadius = 18.dp,
-glassAlpha = lockState.glassAlpha,
-blurRadius = lockState.blurRadius,
-borderAlpha = lockState.borderAlpha,
-onClick = { customizing = !customizing }
-) {
-Row(
-modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-verticalAlignment = Alignment.CenterVertically,
-horizontalArrangement = Arrangement.spacedBy(5.dp)
-) {
-Icon(
-if (customizing) Icons.Rounded.Check else Icons.Rounded.Tune,
-contentDescription = "Customize",
-tint = Color.White,
-modifier = Modifier.size(14.dp)
-)
-Text(
-if (customizing) "Done" else "Customize",
-color = Color.White,
-fontSize = 11.sp,
-fontFamily = iosTextFont,
-fontWeight = FontWeight.Bold
-)
-}
-}
-}
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                translationY = smoothOffsetY
+                alpha = (1f - unlockProgress * 0.72f).coerceIn(0.2f, 1f)
+                val sc = 1f - unlockProgress * 0.04f
+                scaleX = sc; scaleY = sc
+            }
+            .pointerInput(customizing) {
+                if (customizing) return@pointerInput
+                detectVerticalDragGestures(
+                    onDragEnd = {
+                        if (-dragOffsetY > unlockThresholdPx) onUnlock()
+                        dragOffsetY = 0f
+                    },
+                    onDragCancel = { dragOffsetY = 0f },
+                    onVerticalDrag = { change, dragAmount ->
+                        if (dragOffsetY + dragAmount < 0f || dragOffsetY < 0f) {
+                            change.consume()
+                            dragOffsetY = (dragOffsetY + dragAmount).coerceAtMost(0f)
+                        }
+                    }
+                )
+            }
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 10.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                LiquidGlassSurface(
+                    cornerRadius = 18.dp, glassAlpha = lockState.glassAlpha, blurRadius = lockState.blurRadius,
+                    borderAlpha = lockState.borderAlpha, onClick = { customizing = !customizing }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(if (customizing) Icons.Rounded.Check else Icons.Rounded.Tune, "Customize", tint = Color.White, modifier = Modifier.size(14.dp))
+                        Text(if (customizing) "Done" else "Customize", color = Color.White, fontSize = 11.sp, fontFamily = iosTextFont, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
 
-// Tall Stretchable Liquid Glass Clock
-Column(
-modifier = Modifier
-.fillMaxWidth()
-.padding(top = lockState.clockTopOffsetDp.dp),
-horizontalAlignment = Alignment.CenterHorizontally
-) {
-Text(
-text = topDate,
-color = Color.White.copy(alpha = 0.94f),
-fontSize = 18.sp,
-fontFamily = iosTextFont,
-fontWeight = FontWeight.SemiBold
-)
-Spacer(Modifier.height(6.dp))
-Text(
-text = hhmm,
-fontFamily = clockFont,
-color = Color.White.copy(alpha = 0.92f),
-fontSize = 118.sp,
-lineHeight = 110.sp,
-fontWeight = FontWeight.ExtraBold,
-maxLines = 1,
-softWrap = false,
-overflow = TextOverflow.Clip,
-modifier = Modifier.graphicsLayer {
-scaleY = lockState.clockScaleY
-}
-)
-}
+            Column(modifier = Modifier.fillMaxWidth().padding(top = lockState.clockTopOffsetDp.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(topDate, color = Color.White.copy(alpha = 0.94f), fontSize = 18.sp, fontFamily = iosTextFont, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = hhmm, fontFamily = clockFont, color = Color.White.copy(alpha = 0.92f),
+                    fontSize = 118.sp, lineHeight = 110.sp, fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+                    modifier = Modifier.graphicsLayer { scaleY = lockState.clockScaleY }
+                )
+            }
 
-if (customizing) {
-LiquidGlassSurface(
-modifier = Modifier.fillMaxWidth(),
-cornerRadius = 26.dp,
-glassAlpha = (lockState.glassAlpha + 0.08f).coerceAtMost(0.45f),
-blurRadius = lockState.blurRadius,
-borderAlpha = lockState.borderAlpha
-) {
-Column(
-modifier = Modifier
-.heightIn(max = 280.dp)
-.verticalScroll(rememberScrollState())
-.padding(14.dp),
-verticalArrangement = Arrangement.spacedBy(4.dp)
-) {
-Text("Clock Tall Stretch", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-Slider(
-value = lockState.clockScaleY,
-onValueChange = { onUpdateLockState(lockState.copy(clockScaleY = it.coerceIn(0.9f, 1.55f))) },
-valueRange = 0.9f..1.55f
-)
-Text("Clock Position: ${lockState.clockTopOffsetDp}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold) Slider( value = lockState.clockTopOffsetDp.toFloat(), onValueChange = { onUpdateLockState(lockState.copy(clockTopOffsetDp = it.toInt().coerceIn(0, 140))) }, valueRange = 0f..140f ) Text("Waterdrop Glass Effect: ${(lockState.waterdropIntensity * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-Slider(
-value = lockState.waterdropIntensity,
-onValueChange = { onUpdateLockState(lockState.copy(waterdropIntensity = it.coerceIn(0f, 1f))) },
-valueRange = 0f..1f
-)
-Text("Glass Transparency: ${(lockState.glassAlpha * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold) Slider( value = lockState.glassAlpha, onValueChange = { onUpdateLockState(lockState.copy(glassAlpha = it.coerceIn(0.06f, 0.45f))) }, valueRange = 0.06f..0.45f ) Text("Wallpaper Darkness: ${(lockState.wallpaperDimAlpha * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-Slider(
-value = lockState.wallpaperDimAlpha,
-onValueChange = { onUpdateLockState(lockState.copy(wallpaperDimAlpha = it.coerceIn(0f, 0.65f))) },
-valueRange = 0f..0.65f
-)
-Text("Lock Wallpaper Blur: `${lockState.lockBlurDp.toInt()}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-Slider(
-value = lockState.lockBlurDp,
-onValueChange = { onUpdateLockState(lockState.copy(lockBlurDp = it.coerceIn(0f, 36f))) },
-valueRange = 0f..36f
-)
-Row(
-modifier = Modifier.fillMaxWidth(),
-horizontalArrangement = Arrangement.spacedBy(8.dp)
-) {
-LockChipButton("Left: Torch", lockState.leftAction == "torch") {
-onUpdateLockState(lockState.copy(leftAction = if (lockState.leftAction == "torch") "calc" else "torch"))
-}
-LockChipButton("Right: Camera", lockState.rightAction == "camera") {
-onUpdateLockState(lockState.copy(rightAction = if (lockState.rightAction == "camera") "timer" else "camera"))
-}
-LockChipButton("Widgets", lockState.showWidgets) {
-onUpdateLockState(lockState.copy(showWidgets = !lockState.showWidgets))
-}
-}
-}
-}
-}
+            if (customizing) {
+                LiquidGlassSurface(
+                    modifier = Modifier.fillMaxWidth(), cornerRadius = 26.dp,
+                    glassAlpha = (lockState.glassAlpha + 0.08f).coerceAtMost(0.45f),
+                    blurRadius = lockState.blurRadius, borderAlpha = lockState.borderAlpha
+                ) {
+                    Column(
+                        modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text("Clock Tall Stretch", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Slider(lockState.clockScaleY, { onUpdateLockState(lockState.copy(clockScaleY = it.coerceIn(0.9f, 1.55f))) }, valueRange = 0.9f..1.55f)
+                        Text("Clock Position: ${lockState.clockTopOffsetDp}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Slider(lockState.clockTopOffsetDp.toFloat(), { onUpdateLockState(lockState.copy(clockTopOffsetDp = it.toInt().coerceIn(0, 140))) }, valueRange = 0f..140f)
+                        Text("Waterdrop Glass Effect: ${(lockState.waterdropIntensity * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Slider(lockState.waterdropIntensity, { onUpdateLockState(lockState.copy(waterdropIntensity = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
+                        Text("Glass Transparency: ${(lockState.glassAlpha * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Slider(lockState.glassAlpha, { onUpdateLockState(lockState.copy(glassAlpha = it.coerceIn(0.06f, 0.45f))) }, valueRange = 0.06f..0.45f)
+                        Text("Wallpaper Darkness: ${(lockState.wallpaperDimAlpha * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Slider(lockState.wallpaperDimAlpha, { onUpdateLockState(lockState.copy(wallpaperDimAlpha = it.coerceIn(0f, 0.65f))) }, valueRange = 0f..0.65f)
+                        Text("Lock Wallpaper Blur: ${lockState.lockBlurDp.toInt()}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Slider(lockState.lockBlurDp, { onUpdateLockState(lockState.copy(lockBlurDp = it.coerceIn(0f, 36f))) }, valueRange = 0f..36f)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LockChipButton("Left: Torch", lockState.leftAction == "torch") {
+                                onUpdateLockState(lockState.copy(leftAction = if (lockState.leftAction == "torch") "calc" else "torch"))
+                            }
+                            LockChipButton("Right: Camera", lockState.rightAction == "camera") {
+                                onUpdateLockState(lockState.copy(rightAction = if (lockState.rightAction == "camera") "timer" else "camera"))
+                            }
+                            LockChipButton("Widgets", lockState.showWidgets) {
+                                onUpdateLockState(lockState.copy(showWidgets = !lockState.showWidgets))
+                            }
+                        }
+                    }
+                }
+            }
 
-// Bottom Widgets + Action Circles + iPhone Swipe-Up Home Bar
-Column(
-modifier = Modifier.fillMaxWidth(),
-verticalArrangement = Arrangement.spacedBy(16.dp),
-horizontalAlignment = Alignment.CenterHorizontally
-) {
-if (lockState.showWidgets) {
-Row(
-modifier = Modifier.fillMaxWidth(),
-horizontalArrangement = Arrangement.spacedBy(12.dp)
-) {
-LiquidGlassSurface(
-modifier = Modifier.weight(1f).height(88.dp),
-cornerRadius = 24.dp,
-glassAlpha = lockState.glassAlpha,
-blurRadius = lockState.blurRadius,
-borderAlpha = lockState.borderAlpha
-) {
-Column(
-modifier = Modifier.fillMaxSize().padding(12.dp),
-verticalArrangement = Arrangement.Center
-) {
-Text("Mehsana • 22°", color = Color.White, fontSize = 14.sp, fontFamily = iosTextFont, fontWeight = FontWeight.Bold)
-Text("Clear Sky • H:30° L:17°", color = Color.White.copy(0.82f), fontSize = 11.sp)
-}
-}
-LiquidGlassSurface(
-modifier = Modifier.weight(1f).height(88.dp),
-cornerRadius = 24.dp,
-glassAlpha = lockState.glassAlpha,
-blurRadius = lockState.blurRadius,
-borderAlpha = lockState.borderAlpha
-) {
-Column(
-modifier = Modifier.fillMaxSize().padding(12.dp),
-verticalArrangement = Arrangement.Center
-) {
-Text(subDate, color = Color.White, fontSize = 14.sp, fontFamily = iosTextFont, fontWeight = FontWeight.Bold)
-Text("Battery $`batteryPct% • Ready", color = Color.White.copy(0.82f), fontSize = 11.sp)
-}
-}
-}
-}
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (lockState.showWidgets) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LiquidGlassSurface(Modifier.weight(1f).height(88.dp), 24.dp, lockState.glassAlpha, lockState.blurRadius, lockState.borderAlpha) {
+                            Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.Center) {
+                                Text("Mehsana • 22°", color = Color.White, fontSize = 14.sp, fontFamily = iosTextFont, fontWeight = FontWeight.Bold)
+                                Text("Clear Sky • H:30° L:17°", color = Color.White.copy(0.82f), fontSize = 11.sp)
+                            }
+                        }
+                        LiquidGlassSurface(Modifier.weight(1f).height(88.dp), 24.dp, lockState.glassAlpha, lockState.blurRadius, lockState.borderAlpha) {
+                            Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.Center) {
+                                Text(subDate, color = Color.White, fontSize = 14.sp, fontFamily = iosTextFont, fontWeight = FontWeight.Bold)
+                                Text("Battery $batteryPct% • Ready", color = Color.White.copy(0.82f), fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
 
-Row(
-modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-horizontalArrangement = Arrangement.SpaceBetween,
-verticalAlignment = Alignment.CenterVertically
-) {
-val leftActive = lockState.leftAction == "torch" && torchOn
-LockActionCircle(
-icon = iconForAction(lockState.leftAction),
-active = leftActive,
-glassAlpha = lockState.glassAlpha,
-blurRadius = lockState.blurRadius,
-borderAlpha = lockState.borderAlpha,
-onClick = {
-triggerLockAction(
-action = lockState.leftAction,
-context = context,
-onToggleTorch = onToggleTorch,
-onOpenCalc = onOpenCalc,
-onOpenTimer = onOpenTimer
-)
-}
-)
-
-Column(
-horizontalAlignment = Alignment.CenterHorizontally,
-verticalArrangement = Arrangement.spacedBy(8.dp),
-modifier = Modifier.clickable { onUnlock() }.padding(horizontal = 12.dp, vertical = 6.dp)
-) {
-Text(
-text = "Swipe up to unlock",
-color = Color.White.copy(alpha = 0.85f),
-fontSize = 12.sp,
-fontFamily = iosTextFont,
-fontWeight = FontWeight.Medium
-)
-Box(
-modifier = Modifier
-.width(128.dp)
-.height(5.dp)
-.clip(CircleShape)
-.background(Color.White.copy(alpha = 0.88f))
-)
-}
-
-LockActionCircle(
-icon = iconForAction(lockState.rightAction),
-active = false,
-glassAlpha = lockState.glassAlpha,
-blurRadius = lockState.blurRadius,
-borderAlpha = lockState.borderAlpha,
-onClick = {
-triggerLockAction(
-action = lockState.rightAction,
-context = context,
-onToggleTorch = onToggleTorch,
-onOpenCalc = onOpenCalc,
-onOpenTimer = onOpenTimer
-)
-}
-)
-}
-}
-}
-}
+                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    LockActionCircle(iconForAction(lockState.leftAction), lockState.leftAction == "torch" && torchOn, lockState.glassAlpha, lockState.blurRadius, lockState.borderAlpha) {
+                        triggerLockAction(lockState.leftAction, context, onToggleTorch, onOpenCalc, onOpenTimer)
+                    }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.clickable { onUnlock() }.padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("Swipe up to unlock", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, fontFamily = iosTextFont, fontWeight = FontWeight.Medium)
+                        Box(modifier = Modifier.width(128.dp).height(5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.88f)))
+                    }
+                    LockActionCircle(iconForAction(lockState.rightAction), false, lockState.glassAlpha, lockState.blurRadius, lockState.borderAlpha) {
+                        triggerLockAction(lockState.rightAction, context, onToggleTorch, onOpenCalc, onOpenTimer)
+                    }
+                }
+            }
+        }
+    }
 }
 
 private fun iconForAction(action: String): ImageVector = when (action) {
-"torch" -> Icons.Rounded.FlashlightOn
-"calc" -> Icons.Rounded.Calculate
-"timer" -> Icons.Rounded.Timer
-else -> Icons.Rounded.CameraAlt
+    "torch" -> Icons.Rounded.FlashlightOn
+    "calc" -> Icons.Rounded.Calculate
+    "timer" -> Icons.Rounded.Timer
+    else -> Icons.Rounded.CameraAlt
 }
 
-private fun triggerLockAction(
-action: String,
-context: android.content.Context,
-onToggleTorch: () -> Unit,
-onOpenCalc: () -> Unit,
-onOpenTimer: () -> Unit
-) {
-when (action) {
-"torch" -> onToggleTorch()
-"calc" -> onOpenCalc()
-"timer" -> onOpenTimer()
-else -> runCatching {
-context.startActivity(
-Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-)
-}
-}
+private fun triggerLockAction(action: String, context: android.content.Context, onToggleTorch: () -> Unit, onOpenCalc: () -> Unit, onOpenTimer: () -> Unit) {
+    when (action) {
+        "torch" -> onToggleTorch()
+        "calc" -> onOpenCalc()
+        "timer" -> onOpenTimer()
+        else -> runCatching { context.startActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
 }
 
 @Composable
-private fun LockActionCircle(
-icon: ImageVector,
-active: Boolean,
-glassAlpha: Float,
-blurRadius: Float,
-borderAlpha: Float,
-onClick: () -> Unit
-) {
-LiquidGlassSurface(
-modifier = Modifier.size(54.dp),
-cornerRadius = 27.dp,
-glassAlpha = glassAlpha,
-blurRadius = blurRadius,
-borderAlpha = borderAlpha,
-activeWhite = active,
-onClick = onClick
-) {
-Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-Icon(
-icon,
-contentDescription = null,
-tint = if (active) Color(0xFF0F172A) else Color.White,
-modifier = Modifier.size(24.dp)
-)
-}
-}
+private fun LockActionCircle(icon: ImageVector, active: Boolean, glassAlpha: Float, blurRadius: Float, borderAlpha: Float, onClick: () -> Unit) {
+    LiquidGlassSurface(Modifier.size(54.dp), 27.dp, glassAlpha, blurRadius, borderAlpha, activeWhite = active, onClick = onClick) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = if (active) Color(0xFF0F172A) else Color.White, modifier = Modifier.size(24.dp))
+        }
+    }
 }
 
 @Composable
 private fun RowScope.LockChipButton(label: String, selected: Boolean, onClick: () -> Unit) {
-Box(
-modifier = Modifier
-.weight(1f)
-.clip(CircleShape)
-.background(if (selected) Color.White else Color.White.copy(alpha = 0.16f))
-.clickable(onClick = onClick)
-.padding(vertical = 7.dp),
-contentAlignment = Alignment.Center
-) {
-Text(
-text = label,
-color = if (selected) Color(0xFF0F172A) else Color.White,
-fontSize = 11.sp,
-fontWeight = FontWeight.Bold,
-maxLines = 1
-)
-}
+    Box(
+        modifier = Modifier.weight(1f).clip(CircleShape).background(if (selected) Color.White else Color.White.copy(alpha = 0.16f)).clickable(onClick = onClick).padding(vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = if (selected) Color(0xFF0F172A) else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
 }

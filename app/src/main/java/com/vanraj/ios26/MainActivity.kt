@@ -35,240 +35,189 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
-data class HomeAppItem(
-val name: String,
-val pkg: String,
-val icon: ImageBitmap
-)
+data class HomeAppItem(val name: String, val pkg: String, val icon: ImageBitmap)
 
 class MainActivity : ComponentActivity() {
-override fun onCreate(savedInstanceState: Bundle?) {
-super.onCreate(savedInstanceState)
-window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
-window.setBackgroundDrawableResource(android.R.color.transparent)
-enableEdgeToEdge()
-setContent {
-Ios26LauncherRoot()
-}
-}
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        window.setBackgroundDrawableResource(android.R.color.transparent)
+        enableEdgeToEdge()
+        setContent { Ios26LauncherRoot() }
+    }
 }
 
 @Composable
 fun Ios26LauncherRoot() {
-val context = LocalContext.current
-var apps by remember { mutableStateOf<List<HomeAppItem>>(emptyList()) }
-var showLock by remember { mutableStateOf(true) }
-var showCc by remember { mutableStateOf(false) }
-var torchOn by remember { mutableStateOf(false) }
-var homeOverlayOrWidgetOpen by remember { mutableStateOf(false) }
-var searchTrigger by remember { mutableIntStateOf(0) }
-var lockState by remember { mutableStateOf(LockCustomState(clockScaleY = 1.42f)) }
+    val context = LocalContext.current
+    var apps by remember { mutableStateOf<List<HomeAppItem>>(emptyList()) }
+    var showLock by remember { mutableStateOf(true) }
+    var showCc by remember { mutableStateOf(false) }
+    var torchOn by remember { mutableStateOf(false) }
+    var homeOverlayOrWidgetOpen by remember { mutableStateOf(false) }
+    var searchTrigger by remember { mutableIntStateOf(0) }
+    var lockState by remember { mutableStateOf(LockCustomState(clockScaleY = 1.42f)) }
 
-LaunchedEffect(Unit) {
-apps = withContext(Dispatchers.IO) {
-val pm = context.packageManager
-val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
-addCategory(Intent.CATEGORY_LAUNCHER)
-}
-pm.queryIntentActivities(mainIntent, 0)
-.filter { it.activityInfo.packageName != context.packageName }
-.sortedBy { it.loadLabel(pm).toString().lowercase() }
-.map { ri ->
-HomeAppItem(
-name = ri.loadLabel(pm).toString(),
-pkg = ri.activityInfo.packageName,
-icon = ri.loadIcon(pm).toBitmap128()
-)
-}
-}
-}
+    LaunchedEffect(Unit) {
+        apps = withContext(Dispatchers.IO) {
+            val pm = context.packageManager
+            val mainIntent = Intent(Intent.ACTION_MAIN, null).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
+            pm.queryIntentActivities(mainIntent, 0)
+                .filter { it.activityInfo.packageName != context.packageName }
+                .sortedBy { it.loadLabel(pm).toString().lowercase() }
+                .map { ri -> HomeAppItem(ri.loadLabel(pm).toString(), ri.activityInfo.packageName, ri.loadIcon(pm).toBitmap128()) }
+        }
+    }
 
-val targetWallpaperBlurDp = when {
-showCc -> lockState.backdropBlurDp
-showLock -> lockState.lockBlurDp
-homeOverlayOrWidgetOpen -> lockState.backdropBlurDp
-else -> 0f
-}.coerceIn(0f, 40f)
+    val targetWallpaperBlurDp = when {
+        showCc -> lockState.backdropBlurDp
+        showLock -> lockState.lockBlurDp
+        homeOverlayOrWidgetOpen -> lockState.backdropBlurDp
+        else -> 0f
+    }.coerceIn(0f, 40f)
 
-LaunchedEffect(targetWallpaperBlurDp) {
-val activity = context as? Activity ?: return@LaunchedEffect
-if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-runCatching {
-val px = (targetWallpaperBlurDp * context.resources.displayMetrics.density)
-.toInt()
-.coerceIn(0, 120)
-if (px > 0) {
-activity.window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-activity.window.setBackgroundBlurRadius(px)
-activity.window.attributes = activity.window.attributes.apply {
-blurBehindRadius = px
-}
-} else {
-activity.window.setBackgroundBlurRadius(0)
-activity.window.attributes = activity.window.attributes.apply {
-blurBehindRadius = 0
-}
-activity.window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-}
-}
-}
-}
+    LaunchedEffect(targetWallpaperBlurDp) {
+        val activity = context as? Activity ?: return@LaunchedEffect
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                val px = (targetWallpaperBlurDp * context.resources.displayMetrics.density).toInt().coerceIn(0, 120)
+                if (px > 0) {
+                    activity.window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    activity.window.setBackgroundBlurRadius(px)
+                    activity.window.attributes = activity.window.attributes.apply { blurBehindRadius = px }
+                } else {
+                    activity.window.setBackgroundBlurRadius(0)
+                    activity.window.attributes = activity.window.attributes.apply { blurBehindRadius = 0 }
+                    activity.window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                }
+            }
+        }
+    }
 
-val animatedHomeBlurDp by animateFloatAsState(
-targetValue = if (showCc) lockState.backdropBlurDp.coerceIn(0f, 40f) else 0f,
-animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
-label = "homeBlur"
-)
+    val animatedHomeBlurDp by animateFloatAsState(
+        targetValue = if (showCc) lockState.backdropBlurDp.coerceIn(0f, 40f) else 0f,
+        animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
+        label = "homeBlur"
+    )
 
-CompositionLocalProvider(LocalWaterdropIntensity provides lockState.waterdropIntensity) {
-Box(
-modifier = Modifier
-.fillMaxSize()
-.background(Color.Black.copy(alpha = lockState.wallpaperDimAlpha.coerceIn(0f, 0.70f)))
-) {
-// Home Screen with iPhone top-edge gestures (Top-Right: Control Center, Top-Left: Lock, Top-Center: Search)
-AnimatedVisibility(
-visible = !showLock,
-enter = fadeIn(tween(220)) + scaleIn(
-initialScale = 0.94f,
-animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
-),
-exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.96f, animationSpec = tween(180))
-) {
-Box(
-modifier = Modifier
-.fillMaxSize()
-.blur(animatedHomeBlurDp.dp)
-.pointerInput(showCc, homeOverlayOrWidgetOpen) {
-if (showCc || homeOverlayOrWidgetOpen) return@pointerInput
-val topZonePx = 155.dp.toPx()
-val triggerPx = 42.dp.toPx()
-awaitEachGesture {
-val down = awaitFirstDown(
-requireUnconsumed = false,
-pass = PointerEventPass.Initial
-)
-val startX = down.position.x
-val startY = down.position.y
-if (startY > topZonePx) return@awaitEachGesture
+    CompositionLocalProvider(LocalWaterdropIntensity provides lockState.waterdropIntensity) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = lockState.wallpaperDimAlpha.coerceIn(0f, 0.70f)))
+        ) {
+            AnimatedVisibility(
+                visible = !showLock,
+                enter = fadeIn(tween(220)) + scaleIn(0.94f, spring(0.86f, Spring.StiffnessMediumLow)),
+                exit = fadeOut(tween(180)) + scaleOut(0.96f, tween(180))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .blur(animatedHomeBlurDp.dp)
+                        .pointerInput(showCc, homeOverlayOrWidgetOpen) {
+                            if (showCc || homeOverlayOrWidgetOpen) return@pointerInput
+                            val topZonePx = 155.dp.toPx()
+                            val triggerPx = 42.dp.toPx()
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                val startX = down.position.x
+                                val startY = down.position.y
+                                if (startY > topZonePx) return@awaitEachGesture
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) break
+                                    val dx = change.position.x - startX
+                                    val dy = change.position.y - startY
+                                    if (abs(dx) > 26f && abs(dx) > abs(dy)) break
+                                    if (dy > triggerPx && dy > abs(dx) * 1.25f) {
+                                        change.consume()
+                                        when {
+                                            startX >= size.width * 0.55f -> showCc = true
+                                            startX <= size.width * 0.32f -> showLock = true
+                                            else -> searchTrigger++
+                                        }
+                                        break
+                                    }
+                                }
+                            }
+                        }
+                ) {
+                    HomeScreenView(
+                        apps = apps,
+                        lockState = lockState,
+                        onUpdateLockState = { lockState = it },
+                        onOpenLockScreen = { showLock = true },
+                        onOpenControlCenter = { showCc = true },
+                        onBackdropBlurRequested = { homeOverlayOrWidgetOpen = it },
+                        searchTrigger = searchTrigger
+                    )
+                    if (showCc) {
+                        Box(
+                            modifier = Modifier.fillMaxSize().pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+            }
 
-while (true) {
-val event = awaitPointerEvent(PointerEventPass.Initial)
-val change = event.changes.firstOrNull { it.id == down.id } ?: break
-if (!change.pressed) break
-val dx = change.position.x - startX
-val dy = change.position.y - startY
-if (abs(dx) > 26f && abs(dx) > abs(dy)) break
-if (dy > triggerPx && dy > abs(dx) * 1.25f) {
-change.consume()
-when {
-startX >= size.width * 0.55f -> showCc = true
-startX <= size.width * 0.32f -> showLock = true
-else -> searchTrigger++
-}
-break
-}
-}
-}
-}
-) {
-HomeScreenView(
-apps = apps,
-lockState = lockState,
-onUpdateLockState = { lockState = it },
-onOpenLockScreen = { showLock = true },
-onOpenControlCenter = { showCc = true },
-onBackdropBlurRequested = { homeOverlayOrWidgetOpen = it },
-searchTrigger = searchTrigger
-)
+            AnimatedVisibility(
+                visible = showLock,
+                enter = slideInVertically(spring(0.88f, Spring.StiffnessMediumLow)) { -it / 5 } + fadeIn(tween(220)),
+                exit = slideOutVertically(tween(220)) { -it / 2 } + fadeOut(tween(180))
+            ) {
+                TallClockLockView(
+                    lockState = lockState,
+                    onUpdateLockState = { lockState = it },
+                    torchOn = torchOn,
+                    onToggleTorch = {
+                        val next = !torchOn
+                        if (toggleTorchSafe(context, next)) torchOn = next
+                    },
+                    onOpenCalc = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALCULATOR).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                    },
+                    onOpenTimer = {
+                        runCatching {
+                            context.startActivity(Intent(android.provider.AlarmClock.ACTION_SET_TIMER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                    },
+                    onUnlock = { showLock = false }
+                )
+            }
 
-if (showCc) {
-Box(
-modifier = Modifier
-.fillMaxSize()
-.pointerInput(Unit) {
-awaitPointerEventScope {
-while (true) {
-val event = awaitPointerEvent(PointerEventPass.Initial)
-event.changes.forEach { it.consume() }
-}
-}
-}
-)
-}
-}
-}
-
-// Lock Screen with smooth slide/fade transition
-AnimatedVisibility(
-visible = showLock,
-enter = slideInVertically(
-animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
-) { -it / 5 } + fadeIn(tween(220)),
-exit = slideOutVertically(animationSpec = tween(220)) { -it / 2 } + fadeOut(tween(180))
-) {
-TallClockLockView(
-lockState = lockState,
-onUpdateLockState = { lockState = it },
-torchOn = torchOn,
-onToggleTorch = {
-val next = !torchOn
-if (toggleTorchSafe(context, next)) torchOn = next
-},
-onOpenCalc = {
-runCatching {
-context.startActivity(
-Intent(Intent.ACTION_MAIN)
-.addCategory(Intent.CATEGORY_APP_CALCULATOR)
-.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-)
-}
-},
-onOpenTimer = {
-runCatching {
-context.startActivity(
-Intent(android.provider.AlarmClock.ACTION_SET_TIMER)
-.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-)
-}
-},
-onUnlock = { showLock = false }
-)
-}
-
-// Waterdrop Control Center with iOS spring entry/exit
-AnimatedVisibility(
-visible = showCc,
-enter = slideInVertically(
-animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
-) { -it / 4 } + scaleIn(
-initialScale = 0.94f,
-animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
-) + fadeIn(tween(180)),
-exit = slideOutVertically(animationSpec = tween(200)) { -it / 4 } + scaleOut(
-targetScale = 0.95f,
-animationSpec = tween(200)
-) + fadeOut(tween(160))
-) {
-ControlCenterView(
-lockState = lockState,
-onUpdateLockState = { lockState = it },
-torchOn = torchOn,
-onToggleTorch = {
-val next = !torchOn
-if (toggleTorchSafe(context, next)) torchOn = next
-},
-onDismiss = { showCc = false }
-)
-}
-}
-}
+            AnimatedVisibility(
+                visible = showCc,
+                enter = slideInVertically(spring(0.86f, Spring.StiffnessMediumLow)) { -it / 4 } + scaleIn(0.94f, spring(0.86f, Spring.StiffnessMediumLow)) + fadeIn(tween(180)),
+                exit = slideOutVertically(tween(200)) { -it / 4 } + scaleOut(0.95f, tween(200)) + fadeOut(tween(160))
+            ) {
+                ControlCenterView(
+                    lockState = lockState,
+                    onUpdateLockState = { lockState = it },
+                    torchOn = torchOn,
+                    onToggleTorch = {
+                        val next = !torchOn
+                        if (toggleTorchSafe(context, next)) torchOn = next
+                    },
+                    onDismiss = { showCc = false }
+                )
+            }
+        }
+    }
 }
 
 private fun Drawable.toBitmap128(): ImageBitmap {
-val bmp = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
-val canvas = Canvas(bmp)
-setBounds(0, 0, 128, 128)
-draw(canvas)
-return bmp.asImageBitmap()
+    val bmp = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    setBounds(0, 0, 128, 128)
+    draw(canvas)
+    return bmp.asImageBitmap()
 }

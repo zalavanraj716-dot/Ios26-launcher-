@@ -50,11 +50,13 @@ fun HomeScreenView(
     onUpdateLockState: (LockCustomState) -> Unit,
     onOpenLockScreen: () -> Unit,
     onOpenControlCenter: () -> Unit = {},
-    onBackdropBlurRequested: (Boolean) -> Unit = {}
+    onBackdropBlurRequested: (Boolean) -> Unit = {},
+    searchTrigger: Int = 0
 ) {
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
     var showSearch by remember { mutableStateOf(false) }
+    LaunchedEffect(searchTrigger) { if (searchTrigger > 0) showSearch = true }
     var showStudio by remember { mutableStateOf(false) }
     var widgetModalOpen by remember { mutableStateOf(false) }
     var activeFolder by remember { mutableStateOf<AppFolderEntry?>(null) }
@@ -104,49 +106,7 @@ fun HomeScreenView(
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Top Status & Quick Action Bar (No Dynamic Island)
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(timeStr, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                LiquidGlassSurface(
-                    cornerRadius = 14.dp,
-                    glassAlpha = lockState.glassAlpha,
-                    blurRadius = lockState.blurRadius,
-                    borderAlpha = lockState.borderAlpha,
-                    onClick = { showStudio = true }
-                ) {
-                    Text(
-                        "Glass",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-                LiquidGlassSurface(
-                    cornerRadius = 14.dp,
-                    glassAlpha = lockState.glassAlpha,
-                    blurRadius = lockState.blurRadius,
-                    borderAlpha = lockState.borderAlpha,
-                    onClick = onOpenControlCenter
-                ) {
-                    Text(
-                        "Control",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            Text("$batteryPct%", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        }
+        Spacer(Modifier.height(2.dp))
 
         Spacer(Modifier.height(8.dp))
 
