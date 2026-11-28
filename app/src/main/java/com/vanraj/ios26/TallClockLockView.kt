@@ -5,6 +5,8 @@ import android.provider.MediaStore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -61,7 +63,7 @@ fun TallClockLockView(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = (lockState.wallpaperDimAlpha + 0.06f).coerceIn(0.05f, 0.72f)))
+            .background(Color.Transparent)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 12.dp)
@@ -148,8 +150,8 @@ fun TallClockLockView(
                     borderAlpha = lockState.borderAlpha
                 ) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.heightIn(max = 270.dp).verticalScroll(rememberScrollState()).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text("Clock Tall Stretch", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Slider(
@@ -157,11 +159,29 @@ fun TallClockLockView(
                             onValueChange = { onUpdateLockState(lockState.copy(clockScaleY = it.coerceIn(0.9f, 1.55f))) },
                             valueRange = 0.9f..1.55f
                         )
-                        Text("Wallpaper Darkness", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Clock Position: ${lockState.clockTopOffsetDp}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Slider(
+                            value = lockState.clockTopOffsetDp.toFloat(),
+                            onValueChange = { onUpdateLockState(lockState.copy(clockTopOffsetDp = it.toInt().coerceIn(0, 140))) },
+                            valueRange = 0f..140f
+                        )
+                        Text("Glass Transparency: ${(lockState.glassAlpha * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Slider(
+                            value = lockState.glassAlpha,
+                            onValueChange = { onUpdateLockState(lockState.copy(glassAlpha = it.coerceIn(0.06f, 0.45f))) },
+                            valueRange = 0.06f..0.45f
+                        )
+                        Text("Wallpaper Darkness: ${(lockState.wallpaperDimAlpha * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Slider(
                             value = lockState.wallpaperDimAlpha,
                             onValueChange = { onUpdateLockState(lockState.copy(wallpaperDimAlpha = it.coerceIn(0f, 0.65f))) },
                             valueRange = 0f..0.65f
+                        )
+                        Text("Lock Wallpaper Blur: ${lockState.lockBlurDp.toInt()}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Slider(
+                            value = lockState.lockBlurDp,
+                            onValueChange = { onUpdateLockState(lockState.copy(lockBlurDp = it.coerceIn(0f, 36f))) },
+                            valueRange = 0f..36f
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),

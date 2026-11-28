@@ -103,7 +103,7 @@ fun ControlCenterView(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.48f))
+            .background(Color.Black.copy(alpha = (lockState.wallpaperDimAlpha + 0.12f).coerceIn(0.08f, 0.58f)))
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -137,17 +137,29 @@ fun ControlCenterView(
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text("Wallpaper Darkness", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Background Blur (Quick Center & Widgets): ${lockState.backdropBlurDp.toInt()}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Slider(
-                        value = lockState.wallpaperDimAlpha,
-                        onValueChange = { onUpdateLockState(lockState.copy(wallpaperDimAlpha = it.coerceIn(0f, 0.65f))) },
-                        valueRange = 0f..0.65f
+                        value = lockState.backdropBlurDp,
+                        onValueChange = { onUpdateLockState(lockState.copy(backdropBlurDp = it.coerceIn(0f, 40f))) },
+                        valueRange = 0f..40f
                     )
-                    Text("Glass Transparency", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Glass Transparency: ${(lockState.glassAlpha * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Slider(
                         value = lockState.glassAlpha,
                         onValueChange = { onUpdateLockState(lockState.copy(glassAlpha = it.coerceIn(0.08f, 0.45f))) },
                         valueRange = 0.08f..0.45f
+                    )
+                    Text("Border Glow: ${(lockState.borderAlpha * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Slider(
+                        value = lockState.borderAlpha,
+                        onValueChange = { onUpdateLockState(lockState.copy(borderAlpha = it.coerceIn(0.15f, 0.90f))) },
+                        valueRange = 0.15f..0.90f
+                    )
+                    Text("Wallpaper Darkness: ${(lockState.wallpaperDimAlpha * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Slider(
+                        value = lockState.wallpaperDimAlpha,
+                        onValueChange = { onUpdateLockState(lockState.copy(wallpaperDimAlpha = it.coerceIn(0f, 0.65f))) },
+                        valueRange = 0f..0.65f
                     )
                 }
             }

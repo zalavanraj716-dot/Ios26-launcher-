@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -48,7 +49,8 @@ fun HomeScreenView(
     lockState: LockCustomState,
     onUpdateLockState: (LockCustomState) -> Unit,
     onOpenLockScreen: () -> Unit,
-    onOpenControlCenter: () -> Unit = {}
+    onOpenControlCenter: () -> Unit = {},
+    onBackdropBlurRequested: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
@@ -86,9 +88,16 @@ fun HomeScreenView(
     val totalPages = 1 + homePages.size + 1
     val pagerState = rememberPagerState(initialPage = 1.coerceAtMost(totalPages - 1), pageCount = { totalPages })
 
+    LaunchedEffect(pagerState.currentPage, showSearch, showStudio, activeFolder) {
+        onBackdropBlurRequested(
+            pagerState.currentPage == 0 || showSearch || showStudio || activeFolder != null
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .blur(if (showSearch || showStudio || activeFolder != null) lockState.backdropBlurDp.coerceIn(0f, 40f).dp else 0.dp)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 14.dp, vertical = 8.dp),

@@ -1,9 +1,11 @@
 package com.vanraj.ios26
 
+import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -17,12 +19,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -51,6 +55,7 @@ fun Ios26LauncherRoot() {
     var showLock by remember { mutableStateOf(true) }
     var showCc by remember { mutableStateOf(false) }
     var torchOn by remember { mutableStateOf(false) }
+    var homeOverlayOrWidgetOpen by remember { mutableStateOf(false) }
     var lockState by remember { mutableStateOf(LockCustomState(clockScaleY = 1.42f)) }
 
     LaunchedEffect(Unit) {
@@ -72,36 +77,79 @@ fun Ios26LauncherRoot() {
         }
     }
 
+    // System live wallpaper blur (Android 12+) when Quick Center, Widgets/Folders, or Lock blur is active
+    val targetWallpaperBlurDp = when {
+        showCc -> lockState.backdropBlurDp
+        showLock -> lockState.lockBlurDp
+        homeOverlayOrWidgetOpen -> lockState.backdropBlurDp
+        else -> 0f
+    }.coerceIn(0f, 40f)
+
+    LaunchedEffect(targetWallpaperBlurDp) {
+        val activity = context as? Activity ?: return@LaunchedEffect
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                val px = (targetWallpaperBlurDp * context.resources.displayMetrics.density)
+                    .toInt()
+                    .coerceIn(0, 120)
+                if (px > 0) {
+                    activity.window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    activity.window.setBackgroundBlurRadius(px)
+                    activity.window.attributes = activity.window.attributes.apply {
+                        blurBehindRadius = px
+                    }
+                } else {
+                    activity.window.setBackgroundBlurRadius(0)
+                    activity.window.attributes = activity.window.attributes.apply {
+                        blurBehindRadius = 0
+                    }
+                    activity.window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                }
+            }
+        }
+    }
+
+    val homeBlurDp = if (showCc) lockState.backdropBlurDp.coerceIn(0f, 40f) else 0f
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = lockState.wallpaperDimAlpha.coerceIn(0f, 0.70f)))
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            HomeScreenView(
-                apps = apps,
-                lockState = lockState,
-                onUpdateLockState = { lockState = it },
-                onOpenLockScreen = { showLock = true },
-                onOpenControlCenter = { showCc = true }
-            )
+        // Home Screen renders ONLY when unlocked, so NO icons show behind Lock Screen
+        AnimatedVisibility(visible = !showLock, enter = fadeIn(), exit = fadeOut()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .blur(homeBlurDp.dp)
+            ) {
+                HomeScreenView(
+                    apps = apps,
+                    lockState = lockState,
+                    onUpdateLockState = { lockState = it },
+                    onOpenLockScreen = { showLock = true },
+                    onOpenControlCenter = { showCc = true },
+                    onBackdropBlurRequested = { homeOverlayOrWidgetOpen = it }
+                )
 
-            if (showLock || showCc) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(showLock, showCc) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    event.changes.forEach { it.consume() }
+                if (showCc) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        event.changes.forEach { it.consume() }
+                                    }
                                 }
                             }
-                        }
-                )
+                    )
+                }
             }
         }
 
+        // Lock Screen shows directly over the live wallpaper
         AnimatedVisibility(visible = showLock, enter = fadeIn(), exit = fadeOut()) {
             TallClockLockView(
                 lockState = lockState,
@@ -132,6 +180,7 @@ fun Ios26LauncherRoot() {
             )
         }
 
+        // Liquid Glass Quick Center over blurred wallpaper + blurred Home Screen
         AnimatedVisibility(visible = showCc, enter = fadeIn(), exit = fadeOut()) {
             ControlCenterView(
                 lockState = lockState,

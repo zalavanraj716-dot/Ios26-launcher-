@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.RenderEffect
 import android.graphics.Shader
+import android.graphics.Typeface
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
@@ -19,12 +20,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -38,8 +42,20 @@ data class LockCustomState(
     val leftAction: String = "torch",
     val rightAction: String = "camera",
     val showWidgets: Boolean = true,
-    val wallpaperDimAlpha: Float = 0.14f
+    val wallpaperDimAlpha: Float = 0.14f,
+    val backdropBlurDp: Float = 22f,
+    val lockBlurDp: Float = 0f
 )
+
+@Composable
+fun rememberIosClockFont(): FontFamily {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching {
+            FontFamily(Typeface.createFromAsset(context.assets, "fonts/Number.otf"))
+        }.getOrDefault(FontFamily.Default)
+    }
+}
 
 fun readBatteryLevel(context: Context): Int {
     val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
@@ -193,18 +209,5 @@ fun LiquidGlassSurface(
         )
 
         content()
-    }
-}
-
-
-@Composable
-fun rememberIosClockFont(): androidx.compose.ui.text.font.FontFamily {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    return androidx.compose.runtime.remember(context) {
-        runCatching {
-            androidx.compose.ui.text.font.FontFamily(
-                android.graphics.Typeface.createFromAsset(context.assets, "fonts/Number.otf")
-            )
-        }.getOrDefault(androidx.compose.ui.text.font.FontFamily.Default)
     }
 }
