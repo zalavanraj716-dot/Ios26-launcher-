@@ -57,12 +57,17 @@ fun Ios26LauncherRoot() {
 
     var apps by remember { mutableStateOf<List<HomeAppItem>>(emptyList()) }
     var showLock by remember { mutableStateOf(true) }
+    var showSettings by remember { mutableStateOf(false) }
     var torchOn by remember { mutableStateOf(false) }
     var homeOverlayOrWidgetOpen by remember { mutableStateOf(false) }
     var searchTrigger by remember { mutableIntStateOf(0) }
-    var lockState by remember { mutableStateOf(LockCustomState(clockScaleY = 1.42f)) }
+    var lockState by remember { mutableStateOf(LauncherPrefs.load(context)) }
 
-    // Continuous 0f..1f progress for Control Center so background blurs progressively on swipe down & up
+    val updateState: (LockCustomState) -> Unit = { next ->
+        lockState = next
+        LauncherPrefs.save(context, next)
+    }
+
     val ccAnim = remember { Animatable(0f) }
     val ccOverscroll = remember { Animatable(0f) }
     val openDistPx = with(density) { 270.dp.toPx() }
@@ -82,18 +87,18 @@ fun Ios26LauncherRoot() {
     val ccVisible = ccProgress > 0.005f || ccOverscroll.value != 0f
 
     val targetWallpaperBlurDp = when {
+        showSettings -> 0f
         showLock -> lockState.lockBlurDp
         homeOverlayOrWidgetOpen -> lockState.backdropBlurDp
         ccProgress > 0.005f -> lockState.backdropBlurDp * ccProgress
         else -> 0f
-    }.coerceIn(0f, 40f)
+    }.coerceIn(0f, 60f)
 
-    // Smoothly updates system live wallpaper blur step-by-step while dragging
     LaunchedEffect(targetWallpaperBlurDp.toInt()) {
         val activity = context as? Activity ?: return@LaunchedEffect
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching {
-                val px = (targetWallpaperBlurDp * context.resources.displayMetrics.density).toInt().coerceIn(0, 120)
+                val px = (targetWallpaperBlurDp * context.resources.displayMetrics.density).toInt().coerceIn(0, 150)
                 if (px > 0) {
                     activity.window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                     activity.window.setBackgroundBlurRadius(px)
@@ -107,10 +112,11 @@ fun Ios26LauncherRoot() {
         }
     }
 
-    val liveHomeBlurDp = (lockState.backdropBlurDp * ccProgress).coerceIn(0f, 40f)
+    val liveHomeBlurDp = (lockState.backdropBlurDp * ccProgress).coerceIn(0f, 60f)
 
     CompositionLocalProvider(
         LocalWaterdropIntensity provides lockState.waterdropIntensity,
+        LocalWaterdropRefraction provides lockState.waterdropRefraction,
         LocalWidgetBlurDp provides lockState.widgetBlurDp
     ) {
         Box(
@@ -119,15 +125,12 @@ fun Ios26LauncherRoot() {
                 .background(Color.Black.copy(alpha = lockState.wallpaperDimAlpha.coerceIn(0f, 0.70f)))
         ) {
             AnimatedVisibility(
-                visible = !showLock,
+                visible = !showLock && !showSettings,
                 enter = fadeIn(tween(220)) + scaleIn(
-                    animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+                    animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow * lockState.animationSpeed),
                     initialScale = 0.94f
                 ),
-                exit = fadeOut(tween(180)) + scaleOut(
-                    animationSpec = tween(180),
-                    targetScale = 0.96f
-                )
+                exit = fadeOut(tween(180)) + scaleOut(animationSpec = tween(180), targetScale = 0.96f)
             ) {
                 Box(
                     modifier = Modifier
@@ -153,22 +156,13 @@ fun Ios26LauncherRoot() {
                                     if (!change.pressed) {
                                         if (draggingCc) {
                                             val shouldOpen = ccAnim.value > 0.25f
-                                            scope.launch {
-                                                ccOverscroll.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium))
-                                            }
-                                            scope.launch {
-                                                ccAnim.animateTo(
-                                                    if (shouldOpen) 1f else 0f,
-                                                    spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
-                                                )
-                                            }
+                                            scope.launch { ccOverscroll.animateTo(0f, spring(0.55f, Spring.StiffnessMedium)) }
+                                            scope.launch { ccAnim.animateTo(if (shouldOpen) 1f else 0f, spring(0.78f, Spring.StiffnessMediumLow)) }
                                         }
                                         break
                                     }
-
                                     val dx = change.position.x - startX
                                     val dy = change.position.y - startY
-
                                     if (!draggingCc) {
                                         if (abs(dx) > 24f && abs(dx) > abs(dy)) break
                                         if (isRightCcZone && dy > 16f && dy > abs(dx) * 1.15f) {
@@ -179,7 +173,6 @@ fun Ios26LauncherRoot() {
                                             break
                                         }
                                     }
-
                                     if (draggingCc) {
                                         change.consume()
                                         val prog = (dy / openDistPx).coerceIn(0f, 1f)
@@ -194,67 +187,43 @@ fun Ios26LauncherRoot() {
                     HomeScreenView(
                         apps = apps,
                         lockState = lockState,
-                        onUpdateLockState = { lockState = it },
+                        onUpdateLockState = updateState,
                         onOpenLockScreen = { showLock = true },
-                        onOpenControlCenter = {
-                            scope.launch {
-                                ccAnim.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow))
-                            }
-                        },
+                        onOpenControlCenter = { scope.launch { ccAnim.animateTo(1f, spring(0.78f, Spring.StiffnessMediumLow)) } },
+                        onOpenSettings = { showSettings = true },
                         onBackdropBlurRequested = { homeOverlayOrWidgetOpen = it },
                         searchTrigger = searchTrigger
                     )
-
                     if (ccVisible) {
-                        Box(
-                            modifier = Modifier.fillMaxSize().pointerInput(Unit) {
-                                awaitPointerEventScope {
-                                    while (true) {
-                                        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-                                    }
-                                }
-                            }
-                        )
+                        Box(modifier = Modifier.fillMaxSize().pointerInput(Unit) {
+                            awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } }
+                        })
                     }
                 }
             }
 
             AnimatedVisibility(
-                visible = showLock,
-                enter = slideInVertically(spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)) { -it / 5 } + fadeIn(tween(220)),
+                visible = showLock && !showSettings,
+                enter = slideInVertically(spring(0.88f, Spring.StiffnessMediumLow)) { -it / 5 } + fadeIn(tween(220)),
                 exit = slideOutVertically(tween(220)) { -it / 2 } + fadeOut(tween(180))
             ) {
                 TallClockLockView(
                     lockState = lockState,
-                    onUpdateLockState = { lockState = it },
+                    onUpdateLockState = updateState,
                     torchOn = torchOn,
-                    onToggleTorch = {
-                        val next = !torchOn
-                        if (toggleTorchSafe(context, next)) torchOn = next
-                    },
-                    onOpenCalc = {
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALCULATOR).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        }
-                    },
-                    onOpenTimer = {
-                        runCatching {
-                            context.startActivity(Intent(android.provider.AlarmClock.ACTION_SET_TIMER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        }
-                    },
+                    onToggleTorch = { val next = !torchOn; if (toggleTorchSafe(context, next)) torchOn = next },
+                    onOpenCalc = { runCatching { context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALCULATOR).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
+                    onOpenTimer = { runCatching { context.startActivity(Intent(android.provider.AlarmClock.ACTION_SET_TIMER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
                     onUnlock = { showLock = false }
                 )
             }
 
-            if (ccVisible) {
+            if (ccVisible && !showSettings) {
                 ControlCenterView(
                     lockState = lockState,
-                    onUpdateLockState = { lockState = it },
+                    onUpdateLockState = updateState,
                     torchOn = torchOn,
-                    onToggleTorch = {
-                        val next = !torchOn
-                        if (toggleTorchSafe(context, next)) torchOn = next
-                    },
+                    onToggleTorch = { val next = !torchOn; if (toggleTorchSafe(context, next)) torchOn = next },
                     progress = ccProgress,
                     overscrollPx = ccOverscroll.value,
                     onSwipeProgressDrag = { deltaY ->
@@ -269,22 +238,24 @@ fun Ios26LauncherRoot() {
                     },
                     onSwipeProgressEnd = {
                         val keepOpen = ccAnim.value > 0.72f
-                        scope.launch {
-                            ccOverscroll.animateTo(0f, spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMedium))
-                        }
-                        scope.launch {
-                            ccAnim.animateTo(
-                                if (keepOpen) 1f else 0f,
-                                spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow)
-                            )
-                        }
+                        scope.launch { ccOverscroll.animateTo(0f, spring(0.52f, Spring.StiffnessMedium)) }
+                        scope.launch { ccAnim.animateTo(if (keepOpen) 1f else 0f, spring(0.80f, Spring.StiffnessMediumLow)) }
                     },
+                    onOpenSettings = { showSettings = true },
                     onDismiss = {
                         scope.launch { ccOverscroll.snapTo(0f) }
-                        scope.launch {
-                            ccAnim.animateTo(0f, spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow))
-                        }
+                        scope.launch { ccAnim.animateTo(0f, spring(0.84f, Spring.StiffnessMediumLow)) }
                     }
+                )
+            }
+
+            AnimatedVisibility(visible = showSettings, enter = fadeIn(tween(200)), exit = fadeOut(tween(180))) {
+                LauncherSettingsScreen(
+                    lockState = lockState,
+                    onUpdateLockState = updateState,
+                    onOpenLockScreen = { showLock = true },
+                    onOpenControlCenter = { scope.launch { ccAnim.animateTo(1f, spring(0.78f, Spring.StiffnessMediumLow)) } },
+                    onClose = { showSettings = false }
                 )
             }
         }

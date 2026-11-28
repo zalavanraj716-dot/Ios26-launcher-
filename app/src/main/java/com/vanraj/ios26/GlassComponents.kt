@@ -42,26 +42,99 @@ import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sign
 
-val LocalWaterdropIntensity = compositionLocalOf { 0.78f }
-val LocalWidgetBlurDp = compositionLocalOf { 16f }
+val LocalWaterdropIntensity = compositionLocalOf { 0.85f }
+val LocalWaterdropRefraction = compositionLocalOf { 0.80f }
+val LocalWidgetBlurDp = compositionLocalOf { 32f }
 
 data class LockCustomState(
-    val clockScaleY: Float = 1.42f,
-    val clockTopOffsetDp: Int = 36,
-    val glassAlpha: Float = 0.20f,
-    val blurRadius: Float = 24f,
-    val borderAlpha: Float = 0.50f,
+    val clockSizeSp: Float = 122f,
+    val clockScaleX: Float = 1.0f,
+    val clockScaleY: Float = 1.48f,
+    val clockTopOffsetDp: Int = 28,
+    val depthEffectEnabled: Boolean = true,
+    val depthHeightFraction: Float = 0.42f,
+    val depthEdgeSoftness: Float = 0.35f,
+    val depthForegroundUri: String = "",
+    val glassAlpha: Float = 0.22f,
+    val blurRadius: Float = 28f,
+    val borderAlpha: Float = 0.58f,
     val leftAction: String = "torch",
     val rightAction: String = "camera",
     val showWidgets: Boolean = true,
     val wallpaperDimAlpha: Float = 0.12f,
-    val backdropBlurDp: Float = 24f,
-    val widgetBlurDp: Float = 16f,
+    val backdropBlurDp: Float = 28f,
+    val widgetBlurDp: Float = 32f,
     val lockBlurDp: Float = 0f,
-    val waterdropIntensity: Float = 0.78f,
+    val waterdropIntensity: Float = 0.85f,
+    val waterdropRefraction: Float = 0.80f,
     val iconSizeDp: Float = 58f,
+    val showAppLabels: Boolean = true,
+    val animationSpeed: Float = 1.0f,
     val widgetTintArgb: Long = 0L
 )
+
+object LauncherPrefs {
+    private const val PREF_NAME = "ios26_launcher_prefs"
+
+    fun load(context: Context): LockCustomState {
+        val p = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        return LockCustomState(
+            clockSizeSp = p.getFloat("clockSizeSp", 122f),
+            clockScaleX = p.getFloat("clockScaleX", 1.0f),
+            clockScaleY = p.getFloat("clockScaleY", 1.48f),
+            clockTopOffsetDp = p.getInt("clockTopOffsetDp", 28),
+            depthEffectEnabled = p.getBoolean("depthEffectEnabled", true),
+            depthHeightFraction = p.getFloat("depthHeightFraction", 0.42f),
+            depthEdgeSoftness = p.getFloat("depthEdgeSoftness", 0.35f),
+            depthForegroundUri = p.getString("depthForegroundUri", "") ?: "",
+            glassAlpha = p.getFloat("glassAlpha", 0.22f),
+            blurRadius = p.getFloat("blurRadius", 28f),
+            borderAlpha = p.getFloat("borderAlpha", 0.58f),
+            leftAction = p.getString("leftAction", "torch") ?: "torch",
+            rightAction = p.getString("rightAction", "camera") ?: "camera",
+            showWidgets = p.getBoolean("showWidgets", true),
+            wallpaperDimAlpha = p.getFloat("wallpaperDimAlpha", 0.12f),
+            backdropBlurDp = p.getFloat("backdropBlurDp", 28f),
+            widgetBlurDp = p.getFloat("widgetBlurDp", 32f),
+            lockBlurDp = p.getFloat("lockBlurDp", 0f),
+            waterdropIntensity = p.getFloat("waterdropIntensity", 0.85f),
+            waterdropRefraction = p.getFloat("waterdropRefraction", 0.80f),
+            iconSizeDp = p.getFloat("iconSizeDp", 58f),
+            showAppLabels = p.getBoolean("showAppLabels", true),
+            animationSpeed = p.getFloat("animationSpeed", 1.0f),
+            widgetTintArgb = p.getLong("widgetTintArgb", 0L)
+        )
+    }
+
+    fun save(context: Context, s: LockCustomState) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putFloat("clockSizeSp", s.clockSizeSp)
+            .putFloat("clockScaleX", s.clockScaleX)
+            .putFloat("clockScaleY", s.clockScaleY)
+            .putInt("clockTopOffsetDp", s.clockTopOffsetDp)
+            .putBoolean("depthEffectEnabled", s.depthEffectEnabled)
+            .putFloat("depthHeightFraction", s.depthHeightFraction)
+            .putFloat("depthEdgeSoftness", s.depthEdgeSoftness)
+            .putString("depthForegroundUri", s.depthForegroundUri)
+            .putFloat("glassAlpha", s.glassAlpha)
+            .putFloat("blurRadius", s.blurRadius)
+            .putFloat("borderAlpha", s.borderAlpha)
+            .putString("leftAction", s.leftAction)
+            .putString("rightAction", s.rightAction)
+            .putBoolean("showWidgets", s.showWidgets)
+            .putFloat("wallpaperDimAlpha", s.wallpaperDimAlpha)
+            .putFloat("backdropBlurDp", s.backdropBlurDp)
+            .putFloat("widgetBlurDp", s.widgetBlurDp)
+            .putFloat("lockBlurDp", s.lockBlurDp)
+            .putFloat("waterdropIntensity", s.waterdropIntensity)
+            .putFloat("waterdropRefraction", s.waterdropRefraction)
+            .putFloat("iconSizeDp", s.iconSizeDp)
+            .putBoolean("showAppLabels", s.showAppLabels)
+            .putFloat("animationSpeed", s.animationSpeed)
+            .putLong("widgetTintArgb", s.widgetTintArgb)
+            .apply()
+    }
+}
 
 fun rubberBandOffset(drag: Float, limit: Float = 110f): Float {
     if (drag == 0f || limit <= 0f) return 0f
@@ -73,65 +146,104 @@ fun Modifier.waterdropGlass(
     fillAlpha: Float,
     borderAlpha: Float,
     waterdropIntensity: Float,
-    tintColor: Color = Color.Transparent
+    tintColor: Color = Color.Transparent,
+    refraction: Float = 0.80f
 ): Modifier = this
     .clip(RoundedCornerShape(cornerRadius))
     .drawWithCache {
         val w = waterdropIntensity.coerceIn(0f, 1f)
+        val rf = refraction.coerceIn(0f, 1f)
         val radiusPx = cornerRadius.toPx().coerceAtMost(size.minDimension / 2f)
         val cr = CornerRadius(radiusPx, radiusPx)
+
         val baseGradient = Brush.linearGradient(
             listOf(
-                Color.White.copy(alpha = (fillAlpha + 0.14f * w).coerceAtMost(0.55f)),
-                Color.White.copy(alpha = (fillAlpha * 0.35f).coerceAtLeast(0.03f)),
-                Color.White.copy(alpha = (fillAlpha + 0.09f * w).coerceAtMost(0.42f))
+                Color.White.copy(alpha = (fillAlpha + 0.16f * w).coerceAtMost(0.58f)),
+                Color.White.copy(alpha = (fillAlpha * 0.42f).coerceAtLeast(0.04f)),
+                Color(0xFFFFF7EB).copy(alpha = (fillAlpha + 0.10f * w).coerceAtMost(0.45f))
             ),
             Offset.Zero, Offset(size.width, size.height)
         )
-        val topSheen = Brush.radialGradient(
-            listOf(Color.White.copy(alpha = 0.54f * w), Color.White.copy(alpha = 0.16f * w), Color.Transparent),
-            Offset(size.width * 0.26f, size.height * 0.14f),
-            (size.minDimension * 0.76f).coerceAtLeast(1f)
+        // Bright curved top liquid meniscus reflection
+        val topMeniscus = Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.48f * w * (0.4f + 0.6f * rf)),
+                Color.White.copy(alpha = 0.14f * w),
+                Color.Transparent
+            ),
+            startY = 0f, endY = size.height * 0.28f
+        )
+        // Optical top-right droplet lens pocket (like iOS 26 liquid glass edge)
+        val cornerDroplet = Brush.radialGradient(
+            listOf(
+                Color.White.copy(alpha = 0.56f * w * rf),
+                Color(0xFFFFE7C4).copy(alpha = 0.24f * w * rf),
+                Color.Transparent
+            ),
+            center = Offset(size.width * 0.84f, size.height * 0.16f),
+            radius = (size.minDimension * 0.48f).coerceAtLeast(1f)
+        )
+        val topLeftSheen = Brush.radialGradient(
+            listOf(
+                Color.White.copy(alpha = 0.52f * w),
+                Color(0xFFE0F7FF).copy(alpha = 0.16f * w),
+                Color.Transparent
+            ),
+            center = Offset(size.width * 0.22f, size.height * 0.14f),
+            radius = (size.minDimension * 0.72f).coerceAtLeast(1f)
         )
         val bottomCaustic = Brush.radialGradient(
-            listOf(Color(0xFFD6F4FF).copy(alpha = 0.38f * w), Color.White.copy(alpha = 0.12f * w), Color.Transparent),
-            Offset(size.width * 0.78f, size.height * 0.88f),
-            (size.minDimension * 0.64f).coerceAtLeast(1f)
+            listOf(
+                Color(0xFFD6F4FF).copy(alpha = 0.40f * w * rf),
+                Color.White.copy(alpha = 0.14f * w),
+                Color.Transparent
+            ),
+            center = Offset(size.width * 0.72f, size.height * 0.90f),
+            radius = (size.minDimension * 0.66f).coerceAtLeast(1f)
         )
-        val depthShade = Brush.verticalGradient(
-            listOf(Color.Transparent, Color.Black.copy(alpha = 0.15f * w)),
-            startY = size.height * 0.52f, endY = size.height
+        val innerEdgeShade = Brush.verticalGradient(
+            listOf(Color.Black.copy(alpha = 0.08f * rf), Color.Transparent, Color.Black.copy(alpha = 0.16f * w)),
+            startY = 0f, endY = size.height
         )
         val outerRim = Brush.linearGradient(
             listOf(
-                Color.White.copy(alpha = (borderAlpha + 0.38f * w).coerceAtMost(0.98f)),
-                Color(0xFFDDF5FF).copy(alpha = (borderAlpha * 0.22f).coerceAtLeast(0.06f)),
-                Color.White.copy(alpha = (borderAlpha * 0.85f + 0.14f * w).coerceAtMost(0.94f))
+                Color.White.copy(alpha = (borderAlpha + 0.42f * w).coerceAtMost(0.98f)),
+                Color(0xFFDDF5FF).copy(alpha = (borderAlpha * 0.28f).coerceAtLeast(0.08f)),
+                Color.White.copy(alpha = (borderAlpha * 0.92f + 0.15f * w).coerceAtMost(0.96f))
             ),
             Offset.Zero, Offset(size.width, size.height)
         )
-        val innerBevel = Brush.linearGradient(
-            listOf(Color.White.copy(alpha = 0.58f * w), Color.Transparent, Color(0xFFC8F1FF).copy(alpha = 0.34f * w)),
-            Offset.Zero, Offset(size.width * 0.88f, size.height)
+        val liquidLensRing = Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = 0.68f * w * rf),
+                Color.Transparent,
+                Color(0xFFFFF3DD).copy(alpha = 0.44f * w * rf),
+                Color(0xFFC4F0FF).copy(alpha = 0.42f * w * rf)
+            ),
+            Offset.Zero, Offset(size.width, size.height)
         )
-        val outerStrokePx = (1.1f + 0.8f * w).dp.toPx()
-        val insetPx = outerStrokePx * 1.25f
+
+        val outerStrokePx = (1.2f + 1.0f * w).dp.toPx()
+        val lensStrokePx = (2.6f * w * rf).dp.toPx()
+        val insetPx = outerStrokePx + lensStrokePx * 0.55f
 
         onDrawBehind {
             if (tintColor != Color.Transparent) drawRoundRect(color = tintColor, cornerRadius = cr)
             drawRoundRect(brush = baseGradient, cornerRadius = cr)
             if (w > 0.01f) {
-                drawRoundRect(brush = depthShade, cornerRadius = cr)
-                drawRoundRect(brush = topSheen, cornerRadius = cr)
+                drawRoundRect(brush = innerEdgeShade, cornerRadius = cr)
+                drawRoundRect(brush = topMeniscus, cornerRadius = cr)
+                drawRoundRect(brush = topLeftSheen, cornerRadius = cr)
+                if (rf > 0.05f) drawRoundRect(brush = cornerDroplet, cornerRadius = cr)
                 drawRoundRect(brush = bottomCaustic, cornerRadius = cr)
-                if (size.width > insetPx * 2f && size.height > insetPx * 2f) {
+                if (lensStrokePx > 0.5f && size.width > insetPx * 2f && size.height > insetPx * 2f) {
                     val innerR = (radiusPx - insetPx).coerceAtLeast(0f)
                     drawRoundRect(
-                        brush = innerBevel,
+                        brush = liquidLensRing,
                         topLeft = Offset(insetPx, insetPx),
                         size = Size(size.width - insetPx * 2f, size.height - insetPx * 2f),
                         cornerRadius = CornerRadius(innerR, innerR),
-                        style = Stroke(width = (1.15f * w).dp.toPx())
+                        style = Stroke(width = lensStrokePx)
                     )
                 }
             }
@@ -189,9 +301,10 @@ object SystemBrightnessHelper {
 
     fun openWriteSettingsPage(context: Context) {
         runCatching {
-            val intent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
-                .apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-            context.startActivity(intent)
+            context.startActivity(
+                Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
         }
     }
 
@@ -232,8 +345,7 @@ object SystemVolumeHelper {
 
 object SystemMediaHelper {
     fun isMusicActive(context: Context): Boolean = runCatching {
-        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        audio.isMusicActive
+        (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).isMusicActive
     }.getOrDefault(false)
 
     fun sendMediaKey(context: Context, keyCode: Int) {
@@ -246,9 +358,10 @@ object SystemMediaHelper {
 
     fun openMusicApp(context: Context) {
         runCatching {
-            val intent = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
+            context.startActivity(
+                Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
         }
     }
 }
@@ -257,9 +370,9 @@ object SystemMediaHelper {
 fun LiquidGlassSurface(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 28.dp,
-    glassAlpha: Float = 0.20f,
-    blurRadius: Float = 24f,
-    borderAlpha: Float = 0.50f,
+    glassAlpha: Float = 0.22f,
+    blurRadius: Float = 28f,
+    borderAlpha: Float = 0.58f,
     activeWhite: Boolean = false,
     tintColor: Color = Color.Transparent,
     onClick: (() -> Unit)? = null,
@@ -267,7 +380,8 @@ fun LiquidGlassSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val waterdrop = LocalWaterdropIntensity.current
-    val widgetBlur = LocalWidgetBlurDp.current.coerceIn(0f, 36f)
+    val refraction = LocalWaterdropRefraction.current
+    val widgetBlur = LocalWidgetBlurDp.current.coerceIn(0f, 80f)
     val shape = RoundedCornerShape(cornerRadius)
     val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
 
@@ -280,25 +394,34 @@ fun LiquidGlassSurface(
             )
         } else {
             if (widgetBlur > 0.5f) {
+                val frostFactor = (widgetBlur / 80f).coerceIn(0f, 1f)
                 Box(
                     modifier = Modifier
                         .matchParentSize()
                         .graphicsLayer {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                val px = widgetBlur * density
+                                val px = (widgetBlur * density * 1.15f).coerceIn(1f, 180f)
                                 renderEffect = RenderEffect.createBlurEffect(px, px, Shader.TileMode.CLAMP).asComposeRenderEffect()
                             }
                         }
                         .background(
-                            if (tintColor != Color.Transparent) tintColor.copy(alpha = 0.32f)
-                            else Color.White.copy(alpha = (widgetBlur / 160f).coerceIn(0.04f, 0.24f))
+                            if (tintColor != Color.Transparent) tintColor.copy(alpha = (0.18f + 0.42f * frostFactor).coerceAtMost(0.65f))
+                            else Color.White.copy(alpha = (0.08f + 0.34f * frostFactor).coerceAtMost(0.46f))
                         )
                 )
+                // Extra frosted diffusion layer for high blur settings (40dp..80dp)
+                if (frostFactor > 0.35f) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(Color(0xFFF6F8FC).copy(alpha = ((frostFactor - 0.35f) * 0.36f).coerceIn(0f, 0.28f)))
+                    )
+                }
             }
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .waterdropGlass(cornerRadius, glassAlpha, borderAlpha, waterdrop, tintColor)
+                    .waterdropGlass(cornerRadius, glassAlpha, borderAlpha, waterdrop, tintColor, refraction)
             )
         }
         content()

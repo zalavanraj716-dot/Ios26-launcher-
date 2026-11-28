@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -52,6 +53,7 @@ fun HomeScreenView(
     onUpdateLockState: (LockCustomState) -> Unit,
     onOpenLockScreen: () -> Unit,
     onOpenControlCenter: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     onBackdropBlurRequested: (Boolean) -> Unit = {},
     searchTrigger: Int = 0
 ) {
@@ -92,12 +94,12 @@ fun HomeScreenView(
     }
 
     val overlayBlurDp by animateFloatAsState(
-        targetValue = if (overlayActive) lockState.backdropBlurDp.coerceIn(0f, 40f) else 0f,
-        animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (overlayActive) lockState.backdropBlurDp.coerceIn(0f, 60f) else 0f,
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow * lockState.animationSpeed),
         label = "homeOverlayBlur"
     )
 
-    val iconSize = lockState.iconSizeDp.coerceIn(44f, 72f).dp
+    val iconSize = lockState.iconSizeDp.coerceIn(44f, 76f).dp
 
     Column(
         modifier = Modifier
@@ -134,13 +136,19 @@ fun HomeScreenView(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxSize().padding(top = 6.dp)
                     ) {
-                        if (page == 1 && folders.isNotEmpty()) {
-                            items(folders, key = { it.id }) { folder ->
-                                FolderGlassTile(folder, iconSize, lockState, iosMediumFont) { activeFolder = folder }
+                        if (page == 1) {
+                            // Dedicated Glass Launcher Settings App Icon right on Home Screen
+                            item(key = "glass_launcher_settings") {
+                                GlassSettingsAppTile(iconSize, lockState.showAppLabels, iosMediumFont, onOpenSettings)
+                            }
+                            if (folders.isNotEmpty()) {
+                                items(folders, key = { it.id }) { folder ->
+                                    FolderGlassTile(folder, iconSize, lockState, iosMediumFont) { activeFolder = folder }
+                                }
                             }
                         }
                         items(pageApps, key = { it.pkg }) { app ->
-                            AppTileItem(app, iconSize, showLabel = true, fontFamily = iosMediumFont) {
+                            AppTileItem(app, iconSize, showLabel = lockState.showAppLabels, fontFamily = iosMediumFont) {
                                 launchPackage(context, app.pkg)
                             }
                         }
@@ -152,7 +160,6 @@ fun HomeScreenView(
             }
         }
 
-        // Page Dots + Search Pill
         Column(
             modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -161,96 +168,50 @@ fun HomeScreenView(
             Row(horizontalArrangement = Arrangement.Center) {
                 repeat(totalPages) { i ->
                     Box(
-                        modifier = Modifier
-                            .padding(horizontal = 3.dp)
-                            .size(if (pagerState.currentPage == i) 7.dp else 5.dp)
-                            .clip(CircleShape)
-                            .background(if (pagerState.currentPage == i) Color.White else Color.White.copy(0.40f))
+                        modifier = Modifier.padding(horizontal = 3.dp).size(if (pagerState.currentPage == i) 7.dp else 5.dp)
+                            .clip(CircleShape).background(if (pagerState.currentPage == i) Color.White else Color.White.copy(0.40f))
                     )
                 }
             }
-            LiquidGlassSurface(
-                cornerRadius = 18.dp,
-                glassAlpha = lockState.glassAlpha,
-                borderAlpha = lockState.borderAlpha,
-                onClick = { showSearch = true }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+            LiquidGlassSurface(cornerRadius = 18.dp, glassAlpha = lockState.glassAlpha, borderAlpha = lockState.borderAlpha, onClick = { showSearch = true }) {
+                Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Rounded.Search, null, tint = Color.White, modifier = Modifier.size(14.dp))
                     Text("Search", color = Color.White, fontSize = 12.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
 
-        // Floating Liquid Glass Dock (4 Uniform Squircle Apps)
         LiquidGlassSurface(
             modifier = Modifier.fillMaxWidth().height((iconSize + 24.dp).coerceAtLeast(78.dp)),
-            cornerRadius = 30.dp,
-            glassAlpha = lockState.glassAlpha,
-            borderAlpha = lockState.borderAlpha
+            cornerRadius = 30.dp, glassAlpha = lockState.glassAlpha, borderAlpha = lockState.borderAlpha
         ) {
-            Row(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 dockApps.forEach { app ->
-                    AppTileItem(app, iconSize, showLabel = false, fontFamily = iosMediumFont) {
-                        launchPackage(context, app.pkg)
-                    }
+                    AppTileItem(app, iconSize, showLabel = false, fontFamily = iosMediumFont) { launchPackage(context, app.pkg) }
                 }
             }
         }
     }
 
-    // Video-Style Spring Zoom Folder Open Modal
     activeFolder?.let { folder ->
-        Dialog(
-            onDismissRequest = { activeFolder = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
+        Dialog(onDismissRequest = { activeFolder = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             val folderScale = remember(folder.id) { Animatable(0.68f) }
             val folderAlpha = remember(folder.id) { Animatable(0f) }
-            LaunchedEffect(folder.id) {
-                folderScale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow))
-            }
-            LaunchedEffect(folder.id) {
-                folderAlpha.animateTo(1f, spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMedium))
-            }
+            LaunchedEffect(folder.id) { folderScale.animateTo(1f, spring(0.72f, Spring.StiffnessMediumLow * lockState.animationSpeed)) }
+            LaunchedEffect(folder.id) { folderAlpha.animateTo(1f, spring(0.90f, Spring.StiffnessMedium * lockState.animationSpeed)) }
 
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.20f * folderAlpha.value))
-                    .clickable { activeFolder = null }
-                    .padding(horizontal = 24.dp),
+                modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.22f * folderAlpha.value)).clickable { activeFolder = null }.padding(horizontal = 24.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(18.dp),
-                    modifier = Modifier.graphicsLayer {
-                        scaleX = folderScale.value
-                        scaleY = folderScale.value
-                        alpha = folderAlpha.value
-                    }
+                    modifier = Modifier.graphicsLayer { scaleX = folderScale.value; scaleY = folderScale.value; alpha = folderAlpha.value }
                 ) {
-                    Text(
-                        text = folder.name,
-                        color = Color.White,
-                        fontSize = 26.sp,
-                        fontFamily = iosSemiFont,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text(folder.name, color = Color.White, fontSize = 26.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold)
                     LiquidGlassSurface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1f)
-                            .clickable(enabled = false) {},
+                        modifier = Modifier.fillMaxWidth().aspectRatio(1f).clickable(enabled = false) {},
                         cornerRadius = 38.dp,
                         glassAlpha = (lockState.glassAlpha + 0.04f).coerceAtMost(0.45f),
                         borderAlpha = (lockState.borderAlpha + 0.15f).coerceAtMost(0.95f)
@@ -263,9 +224,8 @@ fun HomeScreenView(
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(folder.apps, key = { it.pkg }) { app ->
-                                AppTileItem(app, iconSize, showLabel = true, fontFamily = iosMediumFont) {
-                                    activeFolder = null
-                                    launchPackage(context, app.pkg)
+                                AppTileItem(app, iconSize, showLabel = lockState.showAppLabels, fontFamily = iosMediumFont) {
+                                    activeFolder = null; launchPackage(context, app.pkg)
                                 }
                             }
                         }
@@ -275,55 +235,32 @@ fun HomeScreenView(
         }
     }
 
-    // Spotlight Search Modal
     if (showSearch) {
-        Dialog(
-            onDismissRequest = { showSearch = false; searchQuery = "" },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
+        Dialog(onDismissRequest = { showSearch = false; searchQuery = "" }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             val filtered = remember(apps, searchQuery) {
-                if (searchQuery.isBlank()) apps.take(12)
-                else apps.filter { it.name.contains(searchQuery, ignoreCase = true) }
+                if (searchQuery.isBlank()) apps.take(12) else apps.filter { it.name.contains(searchQuery, ignoreCase = true) }
             }
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.28f))
-                    .clickable { showSearch = false; searchQuery = "" }
-                    .statusBarsPadding()
-                    .padding(18.dp)
+                modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)).clickable { showSearch = false; searchQuery = "" }.statusBarsPadding().padding(18.dp)
             ) {
                 LiquidGlassSurface(
                     modifier = Modifier.fillMaxWidth().clickable(enabled = false) {},
-                    cornerRadius = 28.dp,
-                    glassAlpha = (lockState.glassAlpha + 0.10f).coerceAtMost(0.48f),
-                    borderAlpha = lockState.borderAlpha
+                    cornerRadius = 28.dp, glassAlpha = (lockState.glassAlpha + 0.10f).coerceAtMost(0.48f), borderAlpha = lockState.borderAlpha
                 ) {
                     Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
+                            value = searchQuery, onValueChange = { searchQuery = it },
                             placeholder = { Text("Search apps...", color = Color.White.copy(0.65f)) },
                             singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White,
-                                focusedBorderColor = Color.White.copy(0.75f),
-                                unfocusedBorderColor = Color.White.copy(0.35f)
-                            ),
-                            shape = RoundedCornerShape(18.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Color.White.copy(0.75f), unfocusedBorderColor = Color.White.copy(0.35f)),
+                            shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()
                         )
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(4),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.heightIn(max = 360.dp)
+                            columns = GridCells.Fixed(4), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 360.dp)
                         ) {
                             items(filtered, key = { it.pkg }) { app ->
                                 AppTileItem(app, iconSize, showLabel = true, fontFamily = iosMediumFont) {
-                                    showSearch = false; searchQuery = ""
-                                    launchPackage(context, app.pkg)
+                                    showSearch = false; searchQuery = ""; launchPackage(context, app.pkg)
                                 }
                             }
                         }
@@ -335,62 +272,41 @@ fun HomeScreenView(
 }
 
 @Composable
-private fun AppLibraryGlassPage(
-    apps: List<HomeAppItem>,
-    iconSize: Dp,
-    lockState: LockCustomState,
-    fontFamily: androidx.compose.ui.text.font.FontFamily,
-    onOpenSearch: () -> Unit,
-    onOpenFolder: (AppFolderEntry) -> Unit
-) {
-    val categories = remember(apps) {
-        apps.chunked(6).mapIndexed { idx, list -> AppFolderEntry("cat_$idx", "Category ${idx + 1}", list) }
-    }
-    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        LiquidGlassSurface(
-            modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 22.dp,
-            glassAlpha = lockState.glassAlpha,
-            borderAlpha = lockState.borderAlpha,
-            onClick = onOpenSearch
+private fun GlassSettingsAppTile(iconSize: Dp, showLabel: Boolean, fontFamily: androidx.compose.ui.text.font.FontFamily, onClick: () -> Unit) {
+    val corner = (iconSize.value * 0.24f).dp
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.clickable { onClick() }) {
+        Box(
+            modifier = Modifier.size(iconSize).clip(RoundedCornerShape(corner))
+                .background(Brush.linearGradient(listOf(Color(0xFF42121D), Color(0xFF9E2A1E), Color(0xFF181B24)))),
+            contentAlignment = Alignment.Center
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Text("Glass", color = Color.White, fontSize = 14.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
+        }
+        if (showLabel) {
+            Text("Glass Launcher", color = Color.White, fontSize = 11.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.width(iconSize + 14.dp))
+        }
+    }
+}
+
+@Composable
+private fun AppLibraryGlassPage(apps: List<HomeAppItem>, iconSize: Dp, lockState: LockCustomState, fontFamily: androidx.compose.ui.text.font.FontFamily, onOpenSearch: () -> Unit, onOpenFolder: (AppFolderEntry) -> Unit) {
+    val categories = remember(apps) { apps.chunked(6).mapIndexed { idx, list -> AppFolderEntry("cat_$idx", "Category ${idx + 1}", list) } }
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        LiquidGlassSurface(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp, glassAlpha = lockState.glassAlpha, borderAlpha = lockState.borderAlpha, onClick = onOpenSearch) {
+            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Search, null, tint = Color.White.copy(0.85f), modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("App Library", color = Color.White, fontSize = 14.sp, fontFamily = fontFamily, fontWeight = FontWeight.SemiBold)
             }
         }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.weight(1f)
-        ) {
+        LazyVerticalGrid(columns = GridCells.Fixed(2), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.weight(1f)) {
             items(categories, key = { it.id }) { cat ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    LiquidGlassSurface(
-                        modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-                        cornerRadius = 28.dp,
-                        glassAlpha = lockState.glassAlpha,
-                        borderAlpha = lockState.borderAlpha,
-                        onClick = { onOpenFolder(cat) }
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxSize().padding(14.dp),
-                            verticalArrangement = Arrangement.SpaceBetween
-                        ) {
+                    LiquidGlassSurface(modifier = Modifier.fillMaxWidth().aspectRatio(1f), cornerRadius = 28.dp, glassAlpha = lockState.glassAlpha, borderAlpha = lockState.borderAlpha, onClick = { onOpenFolder(cat) }) {
+                        Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
                             cat.apps.take(4).chunked(2).forEach { pair ->
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    pair.forEach { app ->
-                                        Image(
-                                            bitmap = app.icon, contentDescription = app.name, contentScale = ContentScale.Crop,
-                                            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(13.dp))
-                                        )
-                                    }
+                                    pair.forEach { app -> Image(bitmap = app.icon, contentDescription = app.name, contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp).clip(RoundedCornerShape(13.dp))) }
                                     if (pair.size == 1) Spacer(Modifier.size(52.dp))
                                 }
                             }
@@ -404,92 +320,37 @@ private fun AppLibraryGlassPage(
 }
 
 @Composable
-private fun FolderGlassTile(
-    folder: AppFolderEntry,
-    iconSize: Dp,
-    lockState: LockCustomState,
-    fontFamily: androidx.compose.ui.text.font.FontFamily,
-    onClick: () -> Unit
-) {
+private fun FolderGlassTile(folder: AppFolderEntry, iconSize: Dp, lockState: LockCustomState, fontFamily: androidx.compose.ui.text.font.FontFamily, onClick: () -> Unit) {
     val corner = (iconSize.value * 0.24f).dp
     val miniSize = (iconSize.value * 0.36f).dp
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        LiquidGlassSurface(
-            modifier = Modifier.size(iconSize),
-            cornerRadius = corner,
-            glassAlpha = lockState.glassAlpha + 0.04f,
-            borderAlpha = lockState.borderAlpha,
-            onClick = onClick
-        ) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(6.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
+        LiquidGlassSurface(modifier = Modifier.size(iconSize), cornerRadius = corner, glassAlpha = lockState.glassAlpha + 0.04f, borderAlpha = lockState.borderAlpha, onClick = onClick) {
+            Column(modifier = Modifier.fillMaxSize().padding(6.dp), verticalArrangement = Arrangement.SpaceBetween) {
                 folder.apps.take(4).chunked(2).forEach { pair ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        pair.forEach { app ->
-                            Image(
-                                bitmap = app.icon, contentDescription = app.name, contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(miniSize).clip(RoundedCornerShape((miniSize.value * 0.25f).dp))
-                            )
-                        }
+                        pair.forEach { app -> Image(bitmap = app.icon, contentDescription = app.name, contentScale = ContentScale.Crop, modifier = Modifier.size(miniSize).clip(RoundedCornerShape((miniSize.value * 0.25f).dp))) }
                         if (pair.size == 1) Spacer(Modifier.size(miniSize))
                     }
                 }
             }
         }
-        Text(
-            text = folder.name,
-            color = Color.White,
-            fontSize = 11.sp,
-            fontFamily = fontFamily,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
-        )
+        if (lockState.showAppLabels) {
+            Text(folder.name, color = Color.White, fontSize = 11.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        }
     }
 }
 
 @Composable
-private fun AppTileItem(
-    app: HomeAppItem,
-    iconSize: Dp,
-    showLabel: Boolean,
-    fontFamily: androidx.compose.ui.text.font.FontFamily,
-    onClick: () -> Unit
-) {
+private fun AppTileItem(app: HomeAppItem, iconSize: Dp, showLabel: Boolean, fontFamily: androidx.compose.ui.text.font.FontFamily, onClick: () -> Unit) {
     val corner = (iconSize.value * 0.24f).dp
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-        modifier = Modifier.clickable { onClick() }
-    ) {
-        Image(
-            bitmap = app.icon,
-            contentDescription = app.name,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(iconSize).clip(RoundedCornerShape(corner))
-        )
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.clickable { onClick() }) {
+        Image(bitmap = app.icon, contentDescription = app.name, contentScale = ContentScale.Crop, modifier = Modifier.size(iconSize).clip(RoundedCornerShape(corner)))
         if (showLabel) {
-            Text(
-                text = app.name,
-                color = Color.White,
-                fontSize = 11.sp,
-                fontFamily = fontFamily,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.width(iconSize + 14.dp)
-            )
+            Text(app.name, color = Color.White, fontSize = 11.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.width(iconSize + 14.dp))
         }
     }
 }
 
 private fun launchPackage(context: Context, pkg: String) {
-    runCatching {
-        context.packageManager.getLaunchIntentForPackage(pkg)?.let {
-            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(it)
-        }
-    }
+    runCatching { context.packageManager.getLaunchIntentForPackage(pkg)?.let { it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); context.startActivity(it) } }
 }

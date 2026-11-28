@@ -25,12 +25,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -99,94 +101,58 @@ fun IosTodayWidgetPage(
 
     val cal = remember(nowMillis) { Calendar.getInstance().apply { timeInMillis = nowMillis } }
     val hhmm = remember(nowMillis) { SimpleDateFormat("H:mm", Locale.getDefault()).format(Date(nowMillis)) }
+    val secStr = remember(nowMillis) { cal.get(Calendar.SECOND).toString() }
     val widgetTint = if (lockState.widgetTintArgb == 0L) Color.Transparent else Color(lockState.widgetTintArgb).copy(alpha = 0.28f)
-    val iconSize = lockState.iconSizeDp.coerceIn(44f, 72f).dp
+    val iconSize = lockState.iconSizeDp.coerceIn(44f, 76f).dp
     val iconCorner = (lockState.iconSizeDp * 0.24f).dp
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(vertical = 6.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. iPhone Dark-Sky 6-Hour Weather Widget
         if (showWeather) {
             LiquidGlassSurface(
                 modifier = Modifier.fillMaxWidth().height(158.dp),
-                cornerRadius = 28.dp,
-                glassAlpha = lockState.glassAlpha,
-                borderAlpha = lockState.borderAlpha,
-                tintColor = widgetTint,
+                cornerRadius = 28.dp, glassAlpha = lockState.glassAlpha, borderAlpha = lockState.borderAlpha, tintColor = widgetTint,
                 onClick = { openedWidget = IosWidgetType.WEATHER }
-            ) {
-                IosWeatherHourlyContent(clockNumFont, iosSemiFont, iosMediumFont)
-            }
+            ) { IosWeatherHourlyContent(clockNumFont, iosSemiFont, iosMediumFont) }
         }
 
-        // 2. Battery Ring (2x2) + Bezel-Tick Clock (2x2) matching video
         if (showBattery || showClock) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (showBattery) {
                     LiquidGlassSurface(
                         modifier = Modifier.weight(1f).aspectRatio(1f),
-                        cornerRadius = 28.dp,
-                        glassAlpha = lockState.glassAlpha,
-                        borderAlpha = lockState.borderAlpha,
-                        tintColor = widgetTint,
+                        cornerRadius = 28.dp, glassAlpha = lockState.glassAlpha, borderAlpha = lockState.borderAlpha, tintColor = widgetTint,
                         onClick = { openedWidget = IosWidgetType.BATTERY }
-                    ) {
-                        IosBatteryWidgetContent(batteryPct, clockNumFont)
-                    }
+                    ) { IosBatteryWidgetContent(batteryPct, clockNumFont) }
                 }
                 if (showClock) {
                     LiquidGlassSurface(
                         modifier = Modifier.weight(1f).aspectRatio(1f),
-                        cornerRadius = 28.dp,
-                        glassAlpha = lockState.glassAlpha,
-                        borderAlpha = lockState.borderAlpha,
-                        tintColor = widgetTint,
+                        cornerRadius = 28.dp, glassAlpha = lockState.glassAlpha, borderAlpha = lockState.borderAlpha, tintColor = widgetTint,
                         onClick = { openedWidget = IosWidgetType.CLOCK }
                     ) {
-                        if (useAnalogClock) {
-                            IosAnalogClockContent(cal, clockNumFont)
-                        } else {
-                            IosBezelDigitalClockContent(hhmm, clockFont, iosSemiFont)
-                        }
+                        if (useAnalogClock) IosAnalogClockContent(cal, clockNumFont)
+                        else IosBezelDigitalClockContent(hhmm, secStr, clockFont, iosSemiFont)
                     }
                 }
             }
         }
 
-        // 3. Clean 4x2 Siri Suggestions Card (uniform resizable squircle icons)
         if (showSuggestions && suggestions.isNotEmpty()) {
             LiquidGlassSurface(
                 modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 28.dp,
-                glassAlpha = lockState.glassAlpha,
-                borderAlpha = lockState.borderAlpha,
-                tintColor = widgetTint,
+                cornerRadius = 28.dp, glassAlpha = lockState.glassAlpha, borderAlpha = lockState.borderAlpha, tintColor = widgetTint,
                 onClick = { openedWidget = IosWidgetType.SUGGESTIONS }
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     suggestions.take(8).chunked(4).forEach { rowApps ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             rowApps.forEach { app ->
                                 Image(
-                                    bitmap = app.icon,
-                                    contentDescription = app.name,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(iconSize)
-                                        .clip(RoundedCornerShape(iconCorner))
-                                        .clickable { launchAppFromWidget(context, app.pkg) }
+                                    bitmap = app.icon, contentDescription = app.name, contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(iconSize).clip(RoundedCornerShape(iconCorner)).clickable { launchAppFromWidget(context, app.pkg) }
                                 )
                             }
                             repeat(4 - rowApps.size) { Spacer(Modifier.size(iconSize)) }
@@ -196,114 +162,67 @@ fun IosTodayWidgetPage(
             }
         }
 
-        // 4. Bottom "Edit" Pill
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
-            horizontalArrangement = Arrangement.Center
-        ) {
-            LiquidGlassSurface(
-                cornerRadius = 22.dp,
-                glassAlpha = lockState.glassAlpha + 0.04f,
-                borderAlpha = lockState.borderAlpha,
-                onClick = { showEditGallery = true }
-            ) {
-                Text(
-                    text = "Edit",
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontFamily = iosSemiFont,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 9.dp)
-                )
+        Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp), horizontalArrangement = Arrangement.Center) {
+            LiquidGlassSurface(cornerRadius = 22.dp, glassAlpha = lockState.glassAlpha + 0.04f, borderAlpha = lockState.borderAlpha, onClick = { showEditGallery = true }) {
+                Text("Edit", color = Color.White, fontSize = 13.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 24.dp, vertical = 9.dp))
             }
         }
     }
 
-    // Video-style Spring-Animated Widget Customizer / Preview Modal
     if (openedWidget != null || showEditGallery) {
-        Dialog(
-            onDismissRequest = { openedWidget = null; showEditGallery = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
+        Dialog(onDismissRequest = { openedWidget = null; showEditGallery = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             val animScale = remember { Animatable(0.78f) }
             val animAlpha = remember { Animatable(0f) }
             LaunchedEffect(openedWidget, showEditGallery) {
-                animScale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow))
+                animScale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow * lockState.animationSpeed))
             }
             LaunchedEffect(openedWidget, showEditGallery) {
-                animAlpha.animateTo(1f, spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMedium))
+                animAlpha.animateTo(1f, spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMedium * lockState.animationSpeed))
             }
 
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
+                modifier = Modifier.fillMaxSize()
                     .background(Color.Black.copy(alpha = (lockState.wallpaperDimAlpha + 0.22f).coerceIn(0.18f, 0.65f) * animAlpha.value))
                     .clickable { openedWidget = null; showEditGallery = false }
                     .padding(horizontal = 20.dp, vertical = 28.dp),
                 contentAlignment = Alignment.Center
             ) {
                 LiquidGlassSurface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            scaleX = animScale.value
-                            scaleY = animScale.value
-                            alpha = animAlpha.value
-                        }
+                    modifier = Modifier.fillMaxWidth()
+                        .graphicsLayer { scaleX = animScale.value; scaleY = animScale.value; alpha = animAlpha.value }
                         .pointerInput(Unit) {
                             var dragY = 0f
                             detectVerticalDragGestures(
                                 onDragStart = { dragY = 0f },
-                                onDragEnd = {
-                                    if (dragY > 130f) { openedWidget = null; showEditGallery = false }
-                                    dragY = 0f
-                                },
+                                onDragEnd = { if (dragY > 130f) { openedWidget = null; showEditGallery = false }; dragY = 0f },
                                 onVerticalDrag = { _, amt -> if (amt > 0f) dragY += amt }
                             )
                         }
                         .clickable(enabled = false) {},
-                    cornerRadius = 32.dp,
-                    glassAlpha = (lockState.glassAlpha + 0.12f).coerceAtMost(0.48f),
-                    borderAlpha = lockState.borderAlpha,
-                    tintColor = widgetTint
+                    cornerRadius = 32.dp, glassAlpha = (lockState.glassAlpha + 0.12f).coerceAtMost(0.48f), borderAlpha = lockState.borderAlpha, tintColor = widgetTint
                 ) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Live Preview of the opened Widget (matching video)
                         if (openedWidget != null) {
-                            Box(
-                                modifier = Modifier
-                                    .size(if (openedWidget == IosWidgetType.WEATHER) 280.dp else 178.dp, 168.dp)
-                                    .waterdropGlass(26.dp, lockState.glassAlpha + 0.04f, lockState.borderAlpha, lockState.waterdropIntensity, widgetTint)
+                            LiquidGlassSurface(
+                                modifier = Modifier.size(if (openedWidget == IosWidgetType.WEATHER) 280.dp else 178.dp, 168.dp),
+                                cornerRadius = 26.dp, glassAlpha = lockState.glassAlpha + 0.04f, borderAlpha = lockState.borderAlpha, tintColor = widgetTint
                             ) {
                                 when (openedWidget) {
                                     IosWidgetType.WEATHER -> IosWeatherHourlyContent(clockNumFont, iosSemiFont, iosMediumFont)
                                     IosWidgetType.BATTERY -> IosBatteryWidgetContent(batteryPct, clockNumFont)
-                                    IosWidgetType.CLOCK -> if (useAnalogClock) IosAnalogClockContent(cal, clockNumFont) else IosBezelDigitalClockContent(hhmm, clockFont, iosSemiFont)
-                                    IosWidgetType.SUGGESTIONS -> Row(
-                                        modifier = Modifier.fillMaxSize().padding(14.dp),
-                                        horizontalArrangement = Arrangement.SpaceAround,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
+                                    IosWidgetType.CLOCK -> if (useAnalogClock) IosAnalogClockContent(cal, clockNumFont) else IosBezelDigitalClockContent(hhmm, secStr, clockFont, iosSemiFont)
+                                    IosWidgetType.SUGGESTIONS -> Row(modifier = Modifier.fillMaxSize().padding(14.dp), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
                                         suggestions.take(3).forEach { app ->
-                                            Image(
-                                                bitmap = app.icon, contentDescription = app.name, contentScale = ContentScale.Crop,
-                                                modifier = Modifier.size(iconSize).clip(RoundedCornerShape(iconCorner)).clickable {
-                                                    openedWidget = null; launchAppFromWidget(context, app.pkg)
-                                                }
-                                            )
+                                            Image(bitmap = app.icon, contentDescription = app.name, contentScale = ContentScale.Crop, modifier = Modifier.size(iconSize).clip(RoundedCornerShape(iconCorner)).clickable { openedWidget = null; launchAppFromWidget(context, app.pkg) })
                                         }
                                     }
                                     null -> {}
                                 }
                             }
-
                             if (openedWidget == IosWidgetType.CLOCK) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     WidgetPillChip("Digital Bezel", !useAnalogClock) { useAnalogClock = false }
@@ -322,56 +241,38 @@ fun IosTodayWidgetPage(
                             }
                         }
 
-                        // 2 Rows of iOS Color Swatches (matching video frame)
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             widgetColorSwatches.chunked(7).forEach { rowColors ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                     rowColors.forEach { argb ->
                                         val selected = lockState.widgetTintArgb == argb
                                         Box(
-                                            modifier = Modifier
-                                                .size(28.dp)
-                                                .clip(CircleShape)
+                                            modifier = Modifier.size(28.dp).clip(CircleShape)
                                                 .background(if (argb == 0L) Color.White.copy(alpha = 0.25f) else Color(argb))
-                                                .border(
-                                                    width = if (selected) 2.5.dp else 1.dp,
-                                                    color = if (selected) Color(0xFF0A84FF) else Color.White.copy(alpha = 0.65f),
-                                                    shape = CircleShape
-                                                )
+                                                .border(if (selected) 2.5.dp else 1.dp, if (selected) Color(0xFF0A84FF) else Color.White.copy(alpha = 0.65f), CircleShape)
                                                 .clickable { onUpdateLockState(lockState.copy(widgetTintArgb = argb)) },
                                             contentAlignment = Alignment.Center
-                                        ) {
-                                            if (argb == 0L) Text("⊘", color = Color(0xFFFF3B30), fontSize = 14.sp)
-                                        }
+                                        ) { if (argb == 0L) Text("⊘", color = Color(0xFFFF3B30), fontSize = 14.sp) }
                                     }
                                 }
                             }
                         }
 
-                        // Separate Blur Sliders for Widget vs Background + Waterdrop + Icon Size
                         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Widget Card Blur: ${lockState.widgetBlurDp.toInt()}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Slider(lockState.widgetBlurDp, { onUpdateLockState(lockState.copy(widgetBlurDp = it.coerceIn(0f, 36f))) }, valueRange = 0f..36f)
+                            Text("Widget Heavy Blur: ${lockState.widgetBlurDp.toInt()}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Slider(lockState.widgetBlurDp, { onUpdateLockState(lockState.copy(widgetBlurDp = it.coerceIn(0f, 80f))) }, valueRange = 0f..80f)
                             Text("Background Blur: ${lockState.backdropBlurDp.toInt()}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Slider(lockState.backdropBlurDp, { onUpdateLockState(lockState.copy(backdropBlurDp = it.coerceIn(0f, 40f))) }, valueRange = 0f..40f)
+                            Slider(lockState.backdropBlurDp, { onUpdateLockState(lockState.copy(backdropBlurDp = it.coerceIn(0f, 60f))) }, valueRange = 0f..60f)
                             Text("Waterdrop Glass: ${(lockState.waterdropIntensity * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Slider(lockState.waterdropIntensity, { onUpdateLockState(lockState.copy(waterdropIntensity = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
-                            Text("App Icon Size: ${lockState.iconSizeDp.toInt()}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Slider(lockState.iconSizeDp, { onUpdateLockState(lockState.copy(iconSizeDp = it.coerceIn(44f, 72f))) }, valueRange = 44f..72f)
+                            Text("Droplet Lens Rim: ${(lockState.waterdropRefraction * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Slider(lockState.waterdropRefraction, { onUpdateLockState(lockState.copy(waterdropRefraction = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
                         }
 
-                        // Full-width iOS Blue Done Button
                         Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(23.dp))
-                                .background(Color(0xFF0A84FF))
-                                .clickable { openedWidget = null; showEditGallery = false },
+                            modifier = Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp)).background(Color(0xFF0A84FF)).clickable { openedWidget = null; showEditGallery = false },
                             contentAlignment = Alignment.Center
-                        ) {
-                            Text("Done", color = Color.White, fontSize = 16.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold)
-                        }
+                        ) { Text("Done", color = Color.White, fontSize = 16.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold) }
                     }
                 }
             }
@@ -380,17 +281,10 @@ fun IosTodayWidgetPage(
 }
 
 @Composable
-private fun IosWeatherHourlyContent(
-    numberFont: androidx.compose.ui.text.font.FontFamily,
-    semiFont: androidx.compose.ui.text.font.FontFamily,
-    medFont: androidx.compose.ui.text.font.FontFamily
-) {
+private fun IosWeatherHourlyContent(numberFont: androidx.compose.ui.text.font.FontFamily, semiFont: androidx.compose.ui.text.font.FontFamily, medFont: androidx.compose.ui.text.font.FontFamily) {
     val hours = listOf("21" to "23°", "22" to "23°", "23" to "22°", "00" to "21°", "01" to "20°", "02" to "19°")
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF151C28).copy(alpha = 0.86f), Color(0xFF1F2B3E).copy(alpha = 0.82f))))
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+        modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF151C28).copy(alpha = 0.72f), Color(0xFF1F2B3E).copy(alpha = 0.68f)))).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
@@ -418,16 +312,8 @@ private fun IosWeatherHourlyContent(
 
 @Composable
 private fun IosBatteryWidgetContent(batteryPct: Int, numberFont: androidx.compose.ui.text.font.FontFamily) {
-    val ringColor = when {
-        batteryPct <= 20 -> Color(0xFFFF453A)
-        batteryPct <= 45 -> Color(0xFFFFD60A)
-        else -> Color(0xFF34C759)
-    }
-    Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-        horizontalAlignment = Alignment.Start
-    ) {
+    val ringColor = when { batteryPct <= 20 -> Color(0xFFFF453A); batteryPct <= 45 -> Color(0xFFFFD60A); else -> Color(0xFF34C759) }
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.Start) {
         Box(modifier = Modifier.size(62.dp), contentAlignment = Alignment.Center) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val stroke = Stroke(width = 6.5.dp.toPx(), cap = StrokeCap.Round)
@@ -436,44 +322,31 @@ private fun IosBatteryWidgetContent(batteryPct: Int, numberFont: androidx.compos
             }
             Text("📱", fontSize = 18.sp)
         }
-        Text(text = "$batteryPct%", color = Color.White, fontSize = 38.sp, fontFamily = numberFont, fontWeight = FontWeight.Medium)
+        Text("$batteryPct%", color = Color.White, fontSize = 38.sp, fontFamily = numberFont, fontWeight = FontWeight.Medium)
     }
 }
 
 @Composable
-private fun IosBezelDigitalClockContent(
-    hhmm: String,
-    clockFont: androidx.compose.ui.text.font.FontFamily,
-    semiFont: androidx.compose.ui.text.font.FontFamily
-) {
+private fun IosBezelDigitalClockContent(hhmm: String, secStr: String, clockFont: androidx.compose.ui.text.font.FontFamily, semiFont: androidx.compose.ui.text.font.FontFamily) {
+    val textShadow = Shadow(color = Color.Black.copy(alpha = 0.24f), offset = Offset(0f, 3f), blurRadius = 8f)
     Box(modifier = Modifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val cx = size.width / 2f
-            val cy = size.height / 2f
-            val rx = size.width * 0.44f
-            val ry = size.height * 0.44f
+            val cx = size.width / 2f; val cy = size.height / 2f
+            val rx = size.width * 0.44f; val ry = size.height * 0.44f
             for (i in 0 until 48) {
                 val angle = Math.toRadians((i * 7.5).toDouble())
-                val c = cos(angle).toFloat()
-                val s = sin(angle).toFloat()
-                val edgeScale = 1f / maxOf(abs(c), abs(s)).coerceAtLeast(0.72f)
-                val ox = cx + c * rx * edgeScale.coerceAtMost(1.04f)
-                val oy = cy + s * ry * edgeScale.coerceAtMost(1.04f)
-                val ix = cx + c * (rx * 0.87f) * edgeScale.coerceAtMost(1.04f)
-                val iy = cy + s * (ry * 0.87f) * edgeScale.coerceAtMost(1.04f)
+                val c = cos(angle).toFloat(); val s = sin(angle).toFloat()
+                val edgeScale = (1f / maxOf(abs(c), abs(s)).coerceAtLeast(0.72f)).coerceAtMost(1.04f)
+                val ox = cx + c * rx * edgeScale; val oy = cy + s * ry * edgeScale
+                val ix = cx + c * (rx * 0.87f) * edgeScale; val iy = cy + s * (ry * 0.87f) * edgeScale
                 val major = i % 4 == 0
-                drawLine(
-                    color = Color.White.copy(alpha = if (major) 0.78f else 0.34f),
-                    start = Offset(ix, iy),
-                    end = Offset(ox, oy),
-                    strokeWidth = if (major) 2.dp.toPx() else 1.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
+                drawLine(Color.White.copy(alpha = if (major) 0.88f else 0.42f), Offset(ix, iy), Offset(ox, oy), if (major) 2.dp.toPx() else 1.2.dp.toPx(), StrokeCap.Round)
             }
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Text("KOLKATA", color = Color.White.copy(alpha = 0.86f), fontSize = 11.sp, fontFamily = semiFont, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-            Text(text = hhmm, color = Color.White, fontSize = 48.sp, fontFamily = clockFont, fontWeight = FontWeight.Bold, lineHeight = 50.sp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("KOLKATA", color = Color.White.copy(alpha = 0.90f), fontSize = 12.sp, fontFamily = semiFont, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, style = TextStyle(shadow = textShadow))
+            Text(hhmm, color = Color.White, fontSize = 50.sp, fontFamily = clockFont, fontWeight = FontWeight.Bold, lineHeight = 52.sp, style = TextStyle(shadow = textShadow))
+            Text(secStr, color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp, fontFamily = semiFont, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -483,18 +356,12 @@ private fun IosAnalogClockContent(cal: Calendar, numberFont: androidx.compose.ui
     val hour = cal.get(Calendar.HOUR); val minute = cal.get(Calendar.MINUTE); val second = cal.get(Calendar.SECOND)
     Box(modifier = Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val radius = size.minDimension / 2f
-            val center = Offset(size.width / 2f, size.height / 2f)
+            val radius = size.minDimension / 2f; val center = Offset(size.width / 2f, size.height / 2f)
             drawCircle(color = Color.Black.copy(alpha = 0.28f), radius = radius, center = center)
             for (i in 0 until 60) {
                 val rad = Math.toRadians((i * 6 - 90).toDouble())
                 val isHr = i % 5 == 0
-                drawLine(
-                    color = Color.White.copy(alpha = if (isHr) 0.92f else 0.38f),
-                    start = Offset(center.x + (cos(rad) * radius * if (isHr) 0.80f else 0.88f).toFloat(), center.y + (sin(rad) * radius * if (isHr) 0.80f else 0.88f).toFloat()),
-                    end = Offset(center.x + (cos(rad) * radius * 0.94f).toFloat(), center.y + (sin(rad) * radius * 0.94f).toFloat()),
-                    strokeWidth = if (isHr) 2.dp.toPx() else 1.dp.toPx(), cap = StrokeCap.Round
-                )
+                drawLine(Color.White.copy(alpha = if (isHr) 0.92f else 0.38f), Offset(center.x + (cos(rad) * radius * if (isHr) 0.80f else 0.88f).toFloat(), center.y + (sin(rad) * radius * if (isHr) 0.80f else 0.88f).toFloat()), Offset(center.x + (cos(rad) * radius * 0.94f).toFloat(), center.y + (sin(rad) * radius * 0.94f).toFloat()), if (isHr) 2.dp.toPx() else 1.dp.toPx(), StrokeCap.Round)
             }
             val hrA = Math.toRadians(((hour + minute / 60.0) * 30.0 - 90.0))
             drawLine(Color.White, center, Offset(center.x + (cos(hrA) * radius * 0.48f).toFloat(), center.y + (sin(hrA) * radius * 0.48f).toFloat()), 4.dp.toPx(), StrokeCap.Round)
@@ -512,23 +379,11 @@ private fun IosAnalogClockContent(cal: Calendar, numberFont: androidx.compose.ui
 @Composable
 private fun WidgetPillChip(label: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (active) Color(0xFF0A84FF).copy(alpha = 0.82f) else Color.White.copy(alpha = 0.16f))
-            .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier = modifier.clip(RoundedCornerShape(16.dp)).background(if (active) Color(0xFF0A84FF).copy(alpha = 0.82f) else Color.White.copy(alpha = 0.16f)).border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(16.dp)).clickable { onClick() }.padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
-    ) {
-        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-    }
+    ) { Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
 }
 
 private fun launchAppFromWidget(context: Context, pkg: String) {
-    runCatching {
-        context.packageManager.getLaunchIntentForPackage(pkg)?.let {
-            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(it)
-        }
-    }
+    runCatching { context.packageManager.getLaunchIntentForPackage(pkg)?.let { it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); context.startActivity(it) } }
 }
