@@ -2,6 +2,8 @@ package com.vanraj.ios26
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
@@ -37,7 +39,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
-data class HomeAppItem(val name: String, val pkg: String, val icon: ImageBitmap)
+data class HomeAppItem(
+    val name: String,
+    val pkg: String,
+    val icon: ImageBitmap,
+    val category: String = "Other"
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,7 +86,16 @@ fun Ios26LauncherRoot() {
             pm.queryIntentActivities(mainIntent, 0)
                 .filter { it.activityInfo.packageName != context.packageName }
                 .sortedBy { it.loadLabel(pm).toString().lowercase() }
-                .map { ri -> HomeAppItem(ri.loadLabel(pm).toString(), ri.activityInfo.packageName, ri.loadIcon(pm).toBitmap160()) }
+                .map { ri ->
+                    val label = ri.loadLabel(pm).toString()
+                    val pkg = ri.activityInfo.packageName
+                    HomeAppItem(
+                        name = label,
+                        pkg = pkg,
+                        icon = ri.loadIcon(pm).toBitmap160(),
+                        category = classifyIosCategory(ri, label, pkg)
+                    )
+                }
         }
     }
 
@@ -117,6 +133,7 @@ fun Ios26LauncherRoot() {
     CompositionLocalProvider(
         LocalWaterdropIntensity provides lockState.waterdropIntensity,
         LocalWaterdropRefraction provides lockState.waterdropRefraction,
+        LocalWaterdropStrength provides lockState.waterdropStrength,
         LocalWidgetBlurDp provides lockState.widgetBlurDp
     ) {
         Box(
@@ -251,6 +268,7 @@ fun Ios26LauncherRoot() {
 
             AnimatedVisibility(visible = showSettings, enter = fadeIn(tween(200)), exit = fadeOut(tween(180))) {
                 LauncherSettingsScreen(
+                    apps = apps,
                     lockState = lockState,
                     onUpdateLockState = updateState,
                     onOpenLockScreen = { showLock = true },
@@ -259,6 +277,30 @@ fun Ios26LauncherRoot() {
                 )
             }
         }
+    }
+}
+
+private fun classifyIosCategory(ri: ResolveInfo, label: String, pkg: String): String {
+    val s = "${label.lowercase()} ${pkg.lowercase()}"
+    return when {
+        listOf("whatsapp", "instagram", "facebook", "telegram", "snapchat", "messenger", "twitter", "discord", "dialer", "phone", "contacts", "messaging", "sms", "call", "meet", "zoom", "truecaller").any { s.contains(it) } -> "Social"
+        listOf("chatgpt", "openai", "claude", "anthropic", "gemini", "bard", "gmail", "mail", "drive", "docs", "sheets", "calendar", "digilocker", "scanner", "notes", "keep", "office", "pdf", "notion", "todo").any { s.contains(it) } -> "AI & Productivity"
+        listOf("youtube", "spotify", "music", "photos", "gallery", "camera", "pinterest", "netflix", "hotstar", "prime", "video", "player", "recorder", "audio", "diskwala", "mxplayer", "vlc").any { s.contains(it) } -> "Entertainment"
+        listOf("chrome", "browser", "firefox", "opera", "brave", "googlequicksearchbox", "bhaskar", "news", "reddit", "quora", "wikipedia").any { s.contains(it) } -> "Browsers & News"
+        listOf("vending", "play store", "galaxyapps", "store", "amazon", "flipkart", "myntra", "meesho", "swiggy", "zomato", "paytm", "phonepe", "gpay", "paisa", "bank", "upi", "shop").any { s.contains(it) } -> "Shopping & Finance"
+        listOf("clock", "calc", "settings", "files", "myfiles", "zip", "termux", "controlcenter", "finelock", "goodlock", "launcher", "glass", "maps", "find", "easyshare", "share", "backup", "cleaner", "weather", "compass", "apk").any { s.contains(it) } -> "Utilities"
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> {
+            when (ri.activityInfo.applicationInfo.category) {
+                ApplicationInfo.CATEGORY_SOCIAL -> "Social"
+                ApplicationInfo.CATEGORY_PRODUCTIVITY -> "AI & Productivity"
+                ApplicationInfo.CATEGORY_AUDIO, ApplicationInfo.CATEGORY_VIDEO, ApplicationInfo.CATEGORY_IMAGE -> "Entertainment"
+                ApplicationInfo.CATEGORY_NEWS -> "Browsers & News"
+                ApplicationInfo.CATEGORY_GAME -> "Games"
+                ApplicationInfo.CATEGORY_MAPS, ApplicationInfo.CATEGORY_ACCESSIBILITY -> "Utilities"
+                else -> "Other"
+            }
+        }
+        else -> "Other"
     }
 }
 
