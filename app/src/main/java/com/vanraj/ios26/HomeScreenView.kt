@@ -105,7 +105,7 @@ fun HomeScreenView(
     }
 
     val overlayBlurDp by animateFloatAsState(
-        targetValue = if (overlayActive) lockState.backdropBlurDp.coerceIn(0f, 60f) else 0f,
+        targetValue = if (overlayActive) lockState.todayBgBlurDp.coerceIn(0f, 60f) else 0f,
         animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow * lockState.animationSpeed),
         label = "homeOverlayBlur"
     )

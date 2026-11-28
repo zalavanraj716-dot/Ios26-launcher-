@@ -20,10 +20,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -34,6 +32,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -81,8 +80,9 @@ fun ControlCenterView(
 ) {
     val context = LocalContext.current
     val iosSemiFont = rememberIosTextFont(semiBold = true)
+    val backdrop = LocalBackdropBlur.current
+    val tileBlurBmp = if (lockState.ccTileBlurDp > 0.5f) backdrop.ccTileBlurred else null
 
-    var showGlassAdjust by remember { mutableStateOf(false) }
     var askedWritePerm by remember { mutableStateOf(false) }
     var airplaneOn by remember { mutableStateOf(false) }
     var airdropOn by remember { mutableStateOf(false) }
@@ -139,61 +139,31 @@ fun ControlCenterView(
                 .padding(start = 18.dp, end = 26.dp, top = 8.dp, bottom = 58.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                GlassCircleButton(38.dp, fillAlpha, borderAlpha, waterdrop, refraction, onClick = { showGlassAdjust = !showGlassAdjust }) {
-                    Text("+", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium)
-                }
-                GlassCircleButton(38.dp, fillAlpha, borderAlpha, waterdrop, refraction, onClick = onDismiss) {
+            // Top bar: Power/Close ONLY on right (removed red-circled + button!)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                GlassCircleButton(38.dp, fillAlpha, borderAlpha, waterdrop, refraction, tileBlurBmp, onClick = onDismiss) {
                     Canvas(modifier = Modifier.size(18.dp)) { drawPowerIcon(Color.White) }
                 }
             }
 
-            if (showGlassAdjust) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .waterdropGlass(24.dp, fillAlpha + 0.06f, borderAlpha, waterdrop, Color.Black.copy(alpha = 0.40f), refraction)
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF0A84FF)).clickable { onDismiss(); onOpenSettings() }.padding(vertical = 9.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("Open Full Glass Launcher Settings", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text("Waterdrop Strength: ${(lockState.waterdropStrength * 100).toInt()}%", color = Color(0xFF64D2FF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Slider(lockState.waterdropStrength, { onUpdateLockState(lockState.copy(waterdropStrength = it.coerceIn(0.4f, 2.2f))) }, valueRange = 0.4f..2.2f)
-                    Text("Waterdrop Glass: ${(lockState.waterdropIntensity * 100).toInt()}%", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Slider(lockState.waterdropIntensity, { onUpdateLockState(lockState.copy(waterdropIntensity = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
-                    Text("Droplet Lens Rim: ${(lockState.waterdropRefraction * 100).toInt()}%", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Slider(lockState.waterdropRefraction, { onUpdateLockState(lockState.copy(waterdropRefraction = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
-                    Text("Background Blur: ${lockState.backdropBlurDp.toInt()}dp", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Slider(lockState.backdropBlurDp, { onUpdateLockState(lockState.copy(backdropBlurDp = it.coerceIn(0f, 60f))) }, valueRange = 0f..60f)
-                    Text("Widget & Folder Blur: ${lockState.widgetBlurDp.toInt()}dp", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Slider(lockState.widgetBlurDp, { onUpdateLockState(lockState.copy(widgetBlurDp = it.coerceIn(0f, 80f))) }, valueRange = 0f..80f)
-                    Text("Glass Transparency: ${(lockState.glassAlpha * 100).toInt()}%", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Slider(lockState.glassAlpha, { onUpdateLockState(lockState.copy(glassAlpha = it.coerceIn(0.06f, 0.50f))) }, valueRange = 0.06f..0.50f)
-                }
-            }
-
-            // Row 1: Connectivity + Real Music Player
+            // Row 1: Connectivity + Real Music Player (with real per-card backdrop blur!)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Column(
-                    modifier = Modifier.weight(1f).aspectRatio(1f).waterdropGlass(28.dp, fillAlpha, borderAlpha, waterdrop, refraction = refraction).padding(12.dp),
+                    modifier = Modifier.weight(1f).aspectRatio(1f)
+                        .waterdropGlass(28.dp, fillAlpha, borderAlpha, waterdrop, refraction = refraction, backdropBitmap = tileBlurBmp)
+                        .padding(12.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        ToggleCircle(airplaneOn, Color(0xFFFF9500), waterdrop, refraction, { airplaneOn = !airplaneOn }) {
+                        ToggleCircle(airplaneOn, Color(0xFFFF9500), waterdrop, refraction, tileBlurBmp, { airplaneOn = !airplaneOn }) {
                             Canvas(modifier = Modifier.size(22.dp)) { drawAirplaneIcon(Color.White) }
                         }
-                        ToggleCircle(airdropOn, Color(0xFF0A84FF), waterdrop, refraction, { airdropOn = !airdropOn }) {
+                        ToggleCircle(airdropOn, Color(0xFF0A84FF), waterdrop, refraction, tileBlurBmp, { airdropOn = !airdropOn }) {
                             Canvas(modifier = Modifier.size(22.dp)) { drawAntennaIcon(Color.White) }
                         }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        ToggleCircle(wifiOn, Color(0xFF0A84FF), waterdrop, refraction, { wifiOn = !wifiOn; openWirelessPanel(context, true) }) {
+                        ToggleCircle(wifiOn, Color(0xFF0A84FF), waterdrop, refraction, tileBlurBmp, { wifiOn = !wifiOn; openWirelessPanel(context, true) }) {
                             Canvas(modifier = Modifier.size(22.dp)) { drawWifiIcon(Color.White) }
                         }
                         Column(modifier = Modifier.size(56.dp), verticalArrangement = Arrangement.SpaceBetween) {
@@ -218,7 +188,9 @@ fun ControlCenterView(
                 }
 
                 Column(
-                    modifier = Modifier.weight(1f).aspectRatio(1f).waterdropGlass(28.dp, fillAlpha, borderAlpha, waterdrop, refraction = refraction).clickable { SystemMediaHelper.openMusicApp(context) }.padding(14.dp),
+                    modifier = Modifier.weight(1f).aspectRatio(1f)
+                        .waterdropGlass(28.dp, fillAlpha, borderAlpha, waterdrop, refraction = refraction, backdropBitmap = tileBlurBmp)
+                        .clickable { SystemMediaHelper.openMusicApp(context) }.padding(14.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
@@ -247,23 +219,23 @@ fun ControlCenterView(
                 }
             }
 
-            // Row 2: Rotation, Silent, Focus + Rubber-Band Brightness & Volume Sliders
+            // Row 2: Rotation, Silent, Focus + Rubber-Band Sliders
             Row(modifier = Modifier.fillMaxWidth().height(152.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        GlassCircleTile(Modifier.weight(1f), rotationLockOn, Color(0xFF30D158).copy(alpha = 0.55f), fillAlpha, borderAlpha, waterdrop, refraction, { rotationLockOn = !rotationLockOn }) {
+                        GlassCircleTile(Modifier.weight(1f), rotationLockOn, Color(0xFF30D158).copy(alpha = 0.55f), fillAlpha, borderAlpha, waterdrop, refraction, tileBlurBmp, { rotationLockOn = !rotationLockOn }) {
                             Canvas(modifier = Modifier.size(26.dp)) {
                                 drawArc(Color.White, 30f, 300f, false, style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round))
                                 drawRoundRect(Color.White, Offset(size.width * 0.34f, size.height * 0.42f), Size(size.width * 0.32f, size.height * 0.26f), CornerRadius(3.dp.toPx()))
                             }
                         }
-                        GlassCircleTile(Modifier.weight(1f), silentOn, Color(0xFFFF453A).copy(alpha = 0.55f), fillAlpha, borderAlpha, waterdrop, refraction, { silentOn = !silentOn }) {
+                        GlassCircleTile(Modifier.weight(1f), silentOn, Color(0xFFFF453A).copy(alpha = 0.55f), fillAlpha, borderAlpha, waterdrop, refraction, tileBlurBmp, { silentOn = !silentOn }) {
                             Canvas(modifier = Modifier.size(26.dp)) { drawBellIcon(Color.White) }
                         }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth().height(68.dp)
-                            .waterdropGlass(34.dp, fillAlpha, borderAlpha, waterdrop, if (focusOn) Color(0xFF5E5CE6).copy(alpha = 0.52f) else Color.Transparent, refraction)
+                            .waterdropGlass(34.dp, fillAlpha, borderAlpha, waterdrop, if (focusOn) Color(0xFF5E5CE6).copy(alpha = 0.52f) else Color.Transparent, refraction, backdropBitmap = tileBlurBmp)
                             .clickable { focusOn = !focusOn }.padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -284,40 +256,40 @@ fun ControlCenterView(
                             }
                             SystemBrightnessHelper.setBrightness(context, newVal)
                         },
-                        fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction,
+                        fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp,
                         modifier = Modifier.weight(1f).fillMaxHeight()
                     ) { Canvas(modifier = Modifier.size(24.dp)) { drawSunIcon(Color(0xFFFFCC00)) } }
 
                     RubberBandVerticalSlider(
                         value = volume,
                         onValueChange = { newVal -> volume = newVal; SystemVolumeHelper.setVolume(context, newVal) },
-                        fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction,
+                        fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp,
                         modifier = Modifier.weight(1f).fillMaxHeight()
                     ) { Canvas(modifier = Modifier.size(24.dp)) { drawVolumeIcon(Color(0xFF0A84FF)) } }
                 }
             }
 
-            // Row 3 & Row 4: Utility Waterdrop Circles
+            // Row 3 & Row 4: Utility Waterdrop Circles with per-icon backdrop blur
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                GlassCircleTile(Modifier.weight(1f), torchOn, Color(0xFF0A84FF).copy(alpha = 0.55f), fillAlpha, borderAlpha, waterdrop, refraction, onToggleTorch) {
+                GlassCircleTile(Modifier.weight(1f), torchOn, Color(0xFF0A84FF).copy(alpha = 0.55f), fillAlpha, borderAlpha, waterdrop, refraction, tileBlurBmp, onToggleTorch) {
                     Canvas(modifier = Modifier.size(26.dp)) { drawFlashlightIcon(Color.White) }
                 }
-                GlassCircleTile(Modifier.weight(1f), false, fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, onClick = {
+                GlassCircleTile(Modifier.weight(1f), false, fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp, onClick = {
                     runCatching { context.startActivity(Intent(AlarmClock.ACTION_SET_TIMER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 }) { Canvas(modifier = Modifier.size(26.dp)) { drawTimerIcon(Color.White) } }
-                GlassCircleTile(Modifier.weight(1f), false, fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, onClick = {
+                GlassCircleTile(Modifier.weight(1f), false, fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp, onClick = {
                     runCatching { context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALCULATOR).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 }) { Canvas(modifier = Modifier.size(26.dp)) { drawCalculatorIcon(Color.White) } }
-                GlassCircleTile(Modifier.weight(1f), false, fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, onClick = {
+                GlassCircleTile(Modifier.weight(1f), false, fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp, onClick = {
                     runCatching { context.startActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 }) { Canvas(modifier = Modifier.size(26.dp)) { drawCameraIcon(Color.White) } }
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                GlassCircleTile(Modifier.weight(1f), false, fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, onClick = {
+                GlassCircleTile(Modifier.weight(1f), false, fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp, onClick = {
                     runCatching { context.startActivity(Intent(Settings.ACTION_CAST_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 }) { Canvas(modifier = Modifier.size(26.dp)) { drawMirrorIcon(Color.White) } }
-                GlassCircleTile(Modifier.weight(1f), false, fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, onClick = {
+                GlassCircleTile(Modifier.weight(1f), false, fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp, onClick = {
                     onDismiss(); onOpenSettings()
                 }) { Text("⚙", color = Color.White, fontSize = 24.sp) }
                 Spacer(modifier = Modifier.weight(1f))
@@ -334,24 +306,22 @@ fun ControlCenterView(
             Canvas(modifier = Modifier.size(12.dp)) { drawAntennaIcon(Color.White.copy(alpha = 0.55f)) }
         }
 
+        // Invisible bottom swipe-up gesture zone (visible white bar removed as requested!)
         Box(
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(54.dp)
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(50.dp)
                 .pointerInput(Unit) {
                     detectVerticalDragGestures(
                         onDragEnd = { onSwipeProgressEnd() },
                         onDragCancel = { onSwipeProgressEnd() },
                         onVerticalDrag = { change, dragAmount -> change.consume(); onSwipeProgressDrag(dragAmount) }
                     )
-                }.clickable { onDismiss() },
-            contentAlignment = Alignment.Center
-        ) {
-            Box(modifier = Modifier.width(128.dp).height(5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.85f)))
-        }
+                }
+        )
     }
 }
 
 @Composable
-private fun RubberBandVerticalSlider(value: Float, onValueChange: (Float) -> Unit, fillAlpha: Float, borderAlpha: Float, waterdrop: Float, refraction: Float, modifier: Modifier = Modifier, icon: @Composable () -> Unit) {
+private fun RubberBandVerticalSlider(value: Float, onValueChange: (Float) -> Unit, fillAlpha: Float, borderAlpha: Float, waterdrop: Float, refraction: Float, blurBmp: ImageBitmap?, modifier: Modifier = Modifier, icon: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     var heightPx by remember { mutableIntStateOf(1) }
     val stretchAnim = remember { Animatable(0f) }
@@ -363,7 +333,7 @@ private fun RubberBandVerticalSlider(value: Float, onValueChange: (Float) -> Uni
                 scaleX = 1f - kotlin.math.abs(s) * 0.045f
                 translationY = -s * 14f
             }
-            .waterdropGlass(28.dp, fillAlpha, borderAlpha, waterdrop, refraction = refraction)
+            .waterdropGlass(28.dp, fillAlpha, borderAlpha, waterdrop, refraction = refraction, backdropBitmap = blurBmp)
             .onSizeChanged { heightPx = it.height.coerceAtLeast(1) }
             .pointerInput(Unit) { detectTapGestures { offset -> onValueChange(1f - (offset.y / heightPx.toFloat()).coerceIn(0f, 1f)) } }
             .pointerInput(Unit) {
@@ -387,27 +357,27 @@ private fun RubberBandVerticalSlider(value: Float, onValueChange: (Float) -> Uni
 }
 
 @Composable
-private fun GlassCircleTile(modifier: Modifier = Modifier, active: Boolean = false, activeTint: Color = Color(0xFF0A84FF).copy(alpha = 0.55f), fillAlpha: Float = 0.16f, borderAlpha: Float = 0.35f, waterdrop: Float = 0.85f, refraction: Float = 0.80f, onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun GlassCircleTile(modifier: Modifier = Modifier, active: Boolean = false, activeTint: Color = Color(0xFF0A84FF).copy(alpha = 0.55f), fillAlpha: Float = 0.16f, borderAlpha: Float = 0.35f, waterdrop: Float = 0.88f, refraction: Float = 0.85f, blurBmp: ImageBitmap? = null, onClick: () -> Unit, content: @Composable () -> Unit) {
     val scale by animateFloatAsState(if (active) 1.06f else 1f, spring(0.48f, Spring.StiffnessMedium), label = "tileBounce")
     Box(
         modifier = modifier.aspectRatio(1f).graphicsLayer { scaleX = scale; scaleY = scale }
-            .waterdropGlass(100.dp, fillAlpha, borderAlpha, waterdrop, if (active) activeTint else Color.Transparent, refraction)
+            .waterdropGlass(100.dp, fillAlpha, borderAlpha, waterdrop, if (active) activeTint else Color.Transparent, refraction, backdropBitmap = blurBmp)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) { content() }
 }
 
 @Composable
-private fun GlassCircleButton(size: Dp, fillAlpha: Float, borderAlpha: Float, waterdrop: Float, refraction: Float, onClick: () -> Unit, content: @Composable () -> Unit) {
-    Box(modifier = Modifier.size(size).waterdropGlass(size / 2f, fillAlpha, borderAlpha, waterdrop, refraction = refraction).clickable { onClick() }, contentAlignment = Alignment.Center) { content() }
+private fun GlassCircleButton(size: Dp, fillAlpha: Float, borderAlpha: Float, waterdrop: Float, refraction: Float, blurBmp: ImageBitmap?, onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(modifier = Modifier.size(size).waterdropGlass(size / 2f, fillAlpha, borderAlpha, waterdrop, refraction = refraction, backdropBitmap = blurBmp).clickable { onClick() }, contentAlignment = Alignment.Center) { content() }
 }
 
 @Composable
-private fun ToggleCircle(active: Boolean, activeColor: Color, waterdrop: Float, refraction: Float, onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun ToggleCircle(active: Boolean, activeColor: Color, waterdrop: Float, refraction: Float, blurBmp: ImageBitmap?, onClick: () -> Unit, content: @Composable () -> Unit) {
     val scale by animateFloatAsState(if (active) 1.07f else 1f, spring(0.48f, Spring.StiffnessMedium), label = "toggleBounce")
     Box(
         modifier = Modifier.size(56.dp).graphicsLayer { scaleX = scale; scaleY = scale }
-            .waterdropGlass(28.dp, 0.16f, 0.42f, waterdrop, if (active) activeColor.copy(alpha = 0.82f) else Color.Transparent, refraction)
+            .waterdropGlass(28.dp, 0.16f, 0.42f, waterdrop, if (active) activeColor.copy(alpha = 0.82f) else Color.Transparent, refraction, backdropBitmap = blurBmp)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) { content() }

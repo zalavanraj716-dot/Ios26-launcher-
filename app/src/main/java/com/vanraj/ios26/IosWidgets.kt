@@ -162,11 +162,7 @@ fun IosTodayWidgetPage(
             }
         }
 
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp), horizontalArrangement = Arrangement.Center) {
-            LiquidGlassSurface(cornerRadius = 22.dp, glassAlpha = lockState.glassAlpha + 0.04f, borderAlpha = lockState.borderAlpha, onClick = { showEditGallery = true }) {
-                Text("Edit", color = Color.White, fontSize = 13.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 24.dp, vertical = 9.dp))
-            }
-        }
+        Spacer(Modifier.height(8.dp))
     }
 
     if (openedWidget != null || showEditGallery) {
@@ -261,8 +257,8 @@ fun IosTodayWidgetPage(
                         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("Widget Heavy Blur: ${lockState.widgetBlurDp.toInt()}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Slider(lockState.widgetBlurDp, { onUpdateLockState(lockState.copy(widgetBlurDp = it.coerceIn(0f, 80f))) }, valueRange = 0f..80f)
-                            Text("Background Blur: ${lockState.backdropBlurDp.toInt()}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Slider(lockState.backdropBlurDp, { onUpdateLockState(lockState.copy(backdropBlurDp = it.coerceIn(0f, 60f))) }, valueRange = 0f..60f)
+                            Text("Background Blur: ${lockState.todayBgBlurDp.toInt()}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Slider(lockState.todayBgBlurDp, { onUpdateLockState(lockState.copy(todayBgBlurDp = it.coerceIn(0f, 80f))) }, valueRange = 0f..80f)
                             Text("Waterdrop Strength: ${(lockState.waterdropStrength * 100).toInt()}%", color = Color(0xFF64D2FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Slider(lockState.waterdropStrength, { onUpdateLockState(lockState.copy(waterdropStrength = it.coerceIn(0.4f, 2.2f))) }, valueRange = 0.4f..2.2f)
                             Text("Waterdrop Glass: ${(lockState.waterdropIntensity * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)

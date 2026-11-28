@@ -3,15 +3,12 @@ package com.vanraj.ios26
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.graphics.RenderEffect
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
-import android.os.Build
 import android.provider.Settings
 import android.view.KeyEvent
 import androidx.compose.foundation.background
@@ -19,24 +16,26 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.exp
@@ -46,26 +45,32 @@ import kotlin.math.sign
 val LocalWaterdropIntensity = compositionLocalOf { 0.88f }
 val LocalWaterdropRefraction = compositionLocalOf { 0.85f }
 val LocalWaterdropStrength = compositionLocalOf { 1.35f }
-val LocalWidgetBlurDp = compositionLocalOf { 32f }
+val LocalWidgetBlurDp = compositionLocalOf { 36f }
 
 data class LockCustomState(
     val clockSizeSp: Float = 122f,
     val clockScaleX: Float = 1.0f,
     val clockScaleY: Float = 1.48f,
     val clockTopOffsetDp: Int = 28,
+    val clockThickness: Float = 0.65f,
+    val clockGlassStyle: String = "waterdrop_frosted",
     val depthEffectEnabled: Boolean = true,
+    val depthSensitivity: Float = 0.48f,
     val depthHeightFraction: Float = 0.42f,
     val depthEdgeSoftness: Float = 0.35f,
-    val depthForegroundUri: String = "",
-    val glassAlpha: Float = 0.22f,
+    val glassAlpha: Float = 0.20f,
     val blurRadius: Float = 28f,
     val borderAlpha: Float = 0.58f,
     val leftAction: String = "torch",
     val rightAction: String = "camera",
     val showWidgets: Boolean = true,
-    val wallpaperDimAlpha: Float = 0.12f,
+    val wallpaperDimAlpha: Float = 0.10f,
     val backdropBlurDp: Float = 28f,
-    val widgetBlurDp: Float = 32f,
+    val todayBgBlurDp: Float = 24f,
+    val ccWallpaperBlurDp: Float = 32f,
+    val ccIconBlurDp: Float = 24f,
+    val ccTileBlurDp: Float = 36f,
+    val widgetBlurDp: Float = 38f,
     val lockBlurDp: Float = 0f,
     val waterdropIntensity: Float = 0.88f,
     val waterdropRefraction: Float = 0.85f,
@@ -74,7 +79,8 @@ data class LockCustomState(
     val appLibraryIconSizeDp: Float = 50f,
     val showAppLabels: Boolean = true,
     val animationSpeed: Float = 1.0f,
-    val widgetTintArgb: Long = 0L
+    val widgetTintArgb: Long = 0L,
+    val wallpaperVersion: Int = 0
 )
 
 object LauncherPrefs {
@@ -87,19 +93,25 @@ object LauncherPrefs {
             clockScaleX = p.getFloat("clockScaleX", 1.0f),
             clockScaleY = p.getFloat("clockScaleY", 1.48f),
             clockTopOffsetDp = p.getInt("clockTopOffsetDp", 28),
+            clockThickness = p.getFloat("clockThickness", 0.65f),
+            clockGlassStyle = p.getString("clockGlassStyle", "waterdrop_frosted") ?: "waterdrop_frosted",
             depthEffectEnabled = p.getBoolean("depthEffectEnabled", true),
+            depthSensitivity = p.getFloat("depthSensitivity", 0.48f),
             depthHeightFraction = p.getFloat("depthHeightFraction", 0.42f),
             depthEdgeSoftness = p.getFloat("depthEdgeSoftness", 0.35f),
-            depthForegroundUri = p.getString("depthForegroundUri", "") ?: "",
-            glassAlpha = p.getFloat("glassAlpha", 0.22f),
+            glassAlpha = p.getFloat("glassAlpha", 0.20f),
             blurRadius = p.getFloat("blurRadius", 28f),
             borderAlpha = p.getFloat("borderAlpha", 0.58f),
             leftAction = p.getString("leftAction", "torch") ?: "torch",
             rightAction = p.getString("rightAction", "camera") ?: "camera",
             showWidgets = p.getBoolean("showWidgets", true),
-            wallpaperDimAlpha = p.getFloat("wallpaperDimAlpha", 0.12f),
+            wallpaperDimAlpha = p.getFloat("wallpaperDimAlpha", 0.10f),
             backdropBlurDp = p.getFloat("backdropBlurDp", 28f),
-            widgetBlurDp = p.getFloat("widgetBlurDp", 32f),
+            todayBgBlurDp = p.getFloat("todayBgBlurDp", 24f),
+            ccWallpaperBlurDp = p.getFloat("ccWallpaperBlurDp", 32f),
+            ccIconBlurDp = p.getFloat("ccIconBlurDp", 24f),
+            ccTileBlurDp = p.getFloat("ccTileBlurDp", 36f),
+            widgetBlurDp = p.getFloat("widgetBlurDp", 38f),
             lockBlurDp = p.getFloat("lockBlurDp", 0f),
             waterdropIntensity = p.getFloat("waterdropIntensity", 0.88f),
             waterdropRefraction = p.getFloat("waterdropRefraction", 0.85f),
@@ -108,7 +120,8 @@ object LauncherPrefs {
             appLibraryIconSizeDp = p.getFloat("appLibraryIconSizeDp", 50f),
             showAppLabels = p.getBoolean("showAppLabels", true),
             animationSpeed = p.getFloat("animationSpeed", 1.0f),
-            widgetTintArgb = p.getLong("widgetTintArgb", 0L)
+            widgetTintArgb = p.getLong("widgetTintArgb", 0L),
+            wallpaperVersion = p.getInt("wallpaperVersion", 0)
         )
     }
 
@@ -118,10 +131,12 @@ object LauncherPrefs {
             .putFloat("clockScaleX", s.clockScaleX)
             .putFloat("clockScaleY", s.clockScaleY)
             .putInt("clockTopOffsetDp", s.clockTopOffsetDp)
+            .putFloat("clockThickness", s.clockThickness)
+            .putString("clockGlassStyle", s.clockGlassStyle)
             .putBoolean("depthEffectEnabled", s.depthEffectEnabled)
+            .putFloat("depthSensitivity", s.depthSensitivity)
             .putFloat("depthHeightFraction", s.depthHeightFraction)
             .putFloat("depthEdgeSoftness", s.depthEdgeSoftness)
-            .putString("depthForegroundUri", s.depthForegroundUri)
             .putFloat("glassAlpha", s.glassAlpha)
             .putFloat("blurRadius", s.blurRadius)
             .putFloat("borderAlpha", s.borderAlpha)
@@ -130,6 +145,10 @@ object LauncherPrefs {
             .putBoolean("showWidgets", s.showWidgets)
             .putFloat("wallpaperDimAlpha", s.wallpaperDimAlpha)
             .putFloat("backdropBlurDp", s.backdropBlurDp)
+            .putFloat("todayBgBlurDp", s.todayBgBlurDp)
+            .putFloat("ccWallpaperBlurDp", s.ccWallpaperBlurDp)
+            .putFloat("ccIconBlurDp", s.ccIconBlurDp)
+            .putFloat("ccTileBlurDp", s.ccTileBlurDp)
             .putFloat("widgetBlurDp", s.widgetBlurDp)
             .putFloat("lockBlurDp", s.lockBlurDp)
             .putFloat("waterdropIntensity", s.waterdropIntensity)
@@ -140,6 +159,7 @@ object LauncherPrefs {
             .putBoolean("showAppLabels", s.showAppLabels)
             .putFloat("animationSpeed", s.animationSpeed)
             .putLong("widgetTintArgb", s.widgetTintArgb)
+            .putInt("wallpaperVersion", s.wallpaperVersion)
             .apply()
     }
 }
@@ -150,6 +170,44 @@ fun rubberBandOffset(drag: Float, limit: Float = 110f): Float {
 }
 
 @Composable
+fun Modifier.realBackdropBlur(
+    blurredBitmap: ImageBitmap?,
+    rootWidthPx: Float,
+    rootHeightPx: Float,
+    cornerRadius: Dp
+): Modifier {
+    if (blurredBitmap == null || rootWidthPx <= 1f || rootHeightPx <= 1f) return this
+    var posX by remember { mutableFloatStateOf(0f) }
+    var posY by remember { mutableFloatStateOf(0f) }
+    return this
+        .clip(RoundedCornerShape(cornerRadius))
+        .onGloballyPositioned { coords ->
+            val p = coords.positionInRoot()
+            posX = p.x
+            posY = p.y
+        }
+        .drawBehind {
+            val bmpW = blurredBitmap.width.toFloat()
+            val bmpH = blurredBitmap.height.toFloat()
+            if (bmpW <= 1f || bmpH <= 1f || size.width < 1f || size.height < 1f) return@drawBehind
+            val scale = maxOf(rootWidthPx / bmpW, rootHeightPx / bmpH)
+            val offX = (rootWidthPx - bmpW * scale) / 2f
+            val offY = (rootHeightPx - bmpH * scale) / 2f
+            val sx = ((posX - offX) / scale).toInt().coerceIn(0, blurredBitmap.width - 1)
+            val sy = ((posY - offY) / scale).toInt().coerceIn(0, blurredBitmap.height - 1)
+            val ex = ((posX + size.width - offX) / scale).toInt().coerceIn(sx + 1, blurredBitmap.width)
+            val ey = ((posY + size.height - offY) / scale).toInt().coerceIn(sy + 1, blurredBitmap.height)
+            drawImage(
+                image = blurredBitmap,
+                srcOffset = IntOffset(sx, sy),
+                srcSize = IntSize(ex - sx, ey - sy),
+                dstOffset = IntOffset.Zero,
+                dstSize = IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1))
+            )
+        }
+}
+
+@Composable
 fun Modifier.waterdropGlass(
     cornerRadius: Dp,
     fillAlpha: Float,
@@ -157,10 +215,17 @@ fun Modifier.waterdropGlass(
     waterdropIntensity: Float,
     tintColor: Color = Color.Transparent,
     refraction: Float = LocalWaterdropRefraction.current,
-    strength: Float = LocalWaterdropStrength.current
-): Modifier = this
-    .clip(RoundedCornerShape(cornerRadius))
-    .drawWithCache {
+    strength: Float = LocalWaterdropStrength.current,
+    backdropBitmap: ImageBitmap? = null
+): Modifier {
+    val bd = LocalBackdropBlur.current
+    val withBlur = if (backdropBitmap != null) {
+        this.realBackdropBlur(backdropBitmap, bd.rootWidthPx, bd.rootHeightPx, cornerRadius)
+    } else {
+        this.clip(RoundedCornerShape(cornerRadius))
+    }
+
+    return withBlur.drawWithCache {
         val w = waterdropIntensity.coerceIn(0f, 1f)
         val rf = refraction.coerceIn(0f, 1f)
         val st = strength.coerceIn(0.4f, 2.2f)
@@ -170,9 +235,9 @@ fun Modifier.waterdropGlass(
 
         val baseGradient = Brush.linearGradient(
             listOf(
-                Color.White.copy(alpha = (fillAlpha + 0.14f * power).coerceIn(0f, 0.68f)),
-                Color.White.copy(alpha = (fillAlpha * 0.36f).coerceIn(0.03f, 0.35f)),
-                Color(0xFFFFF7EC).copy(alpha = (fillAlpha + 0.11f * power).coerceIn(0f, 0.56f))
+                Color.White.copy(alpha = (fillAlpha + 0.14f * power).coerceIn(0f, 0.65f)),
+                Color.White.copy(alpha = (fillAlpha * 0.34f).coerceIn(0.03f, 0.32f)),
+                Color(0xFFFFF7EC).copy(alpha = (fillAlpha + 0.10f * power).coerceIn(0f, 0.52f))
             ),
             Offset.Zero, Offset(size.width, size.height)
         )
@@ -261,15 +326,10 @@ fun Modifier.waterdropGlass(
                         style = Stroke(width = lensStrokePx)
                     )
                 }
-                // Extra crisp top-edge specular waterdrop highlight when Strong mode is raised
                 if (st > 0.85f && size.width > radiusPx * 2.4f) {
                     drawLine(
                         brush = Brush.horizontalGradient(
-                            listOf(
-                                Color.Transparent,
-                                Color.White.copy(alpha = (0.45f * power).coerceIn(0f, 0.92f)),
-                                Color.Transparent
-                            )
+                            listOf(Color.Transparent, Color.White.copy(alpha = (0.45f * power).coerceIn(0f, 0.92f)), Color.Transparent)
                         ),
                         start = Offset(radiusPx * 0.7f, outerStrokePx * 1.15f),
                         end = Offset(size.width - radiusPx * 0.7f, outerStrokePx * 1.15f),
@@ -281,12 +341,29 @@ fun Modifier.waterdropGlass(
             drawRoundRect(brush = outerRim, cornerRadius = cr, style = Stroke(width = outerStrokePx))
         }
     }
+}
 
 @Composable
 fun rememberIosClockFont(): FontFamily {
     val context = LocalContext.current
     return remember(context) {
         runCatching { FontFamily(Typeface.createFromAsset(context.assets, "fonts/Number.otf")) }
+            .getOrDefault(FontFamily.Default)
+    }
+}
+
+@Composable
+fun rememberIosClockFontForThickness(thickness: Float): FontFamily {
+    val context = LocalContext.current
+    val file = when {
+        thickness < 0.20f -> "fonts/TextUltralight.otf"
+        thickness < 0.40f -> "fonts/TextLight.otf"
+        thickness < 0.58f -> "fonts/TextMedium.otf"
+        thickness < 0.76f -> "fonts/TextSemiBold.ttf"
+        else -> "fonts/Number.otf"
+    }
+    return remember(context, file) {
+        runCatching { FontFamily(Typeface.createFromAsset(context.assets, file)) }
             .getOrDefault(FontFamily.Default)
     }
 }
@@ -329,27 +406,18 @@ fun toggleTorchSafe(context: Context, enable: Boolean): Boolean = runCatching {
 
 object SystemBrightnessHelper {
     fun canWriteSettings(context: Context): Boolean = Settings.System.canWrite(context)
-
     fun openWriteSettingsPage(context: Context) {
         runCatching {
-            context.startActivity(
-                Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+            context.startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
-
     fun getCurrentBrightness(context: Context): Float = runCatching {
-        val value = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
-        (value / 255f).coerceIn(0.05f, 1f)
+        (Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f).coerceIn(0.05f, 1f)
     }.getOrDefault(0.5f)
-
     fun setBrightness(context: Context, fraction: Float) {
         val clamped = fraction.coerceIn(0.02f, 1f)
         (context as? Activity)?.window?.let { win ->
-            val lp = win.attributes
-            lp.screenBrightness = clamped
-            win.attributes = lp
+            val lp = win.attributes; lp.screenBrightness = clamped; win.attributes = lp
         }
         if (Settings.System.canWrite(context)) {
             runCatching {
@@ -366,7 +434,6 @@ object SystemVolumeHelper {
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         return (audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max.toFloat()).coerceIn(0f, 1f)
     }
-
     fun setVolume(context: Context, fraction: Float) {
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
@@ -378,7 +445,6 @@ object SystemMediaHelper {
     fun isMusicActive(context: Context): Boolean = runCatching {
         (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).isMusicActive
     }.getOrDefault(false)
-
     fun sendMediaKey(context: Context, keyCode: Int) {
         runCatching {
             val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -386,13 +452,9 @@ object SystemMediaHelper {
             audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
         }
     }
-
     fun openMusicApp(context: Context) {
         runCatching {
-            context.startActivity(
-                Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+            context.startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 }
@@ -401,7 +463,7 @@ object SystemMediaHelper {
 fun LiquidGlassSurface(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 28.dp,
-    glassAlpha: Float = 0.22f,
+    glassAlpha: Float = 0.20f,
     blurRadius: Float = 28f,
     borderAlpha: Float = 0.58f,
     activeWhite: Boolean = false,
@@ -414,6 +476,7 @@ fun LiquidGlassSurface(
     val refraction = LocalWaterdropRefraction.current
     val strength = LocalWaterdropStrength.current
     val widgetBlur = LocalWidgetBlurDp.current.coerceIn(0f, 80f)
+    val backdrop = LocalBackdropBlur.current
     val shape = RoundedCornerShape(cornerRadius)
     val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
 
@@ -425,34 +488,12 @@ fun LiquidGlassSurface(
                 )
             )
         } else {
-            if (widgetBlur > 0.5f) {
-                val frostFactor = (widgetBlur / 80f).coerceIn(0f, 1f)
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .graphicsLayer {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                val px = (widgetBlur * density * 1.15f).coerceIn(1f, 180f)
-                                renderEffect = RenderEffect.createBlurEffect(px, px, Shader.TileMode.CLAMP).asComposeRenderEffect()
-                            }
-                        }
-                        .background(
-                            if (tintColor != Color.Transparent) tintColor.copy(alpha = (0.18f + 0.42f * frostFactor).coerceIn(0f, 0.65f))
-                            else Color.White.copy(alpha = (0.08f + 0.34f * frostFactor).coerceIn(0f, 0.46f))
-                        )
-                )
-                if (frostFactor > 0.35f) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(Color(0xFFF6F8FC).copy(alpha = ((frostFactor - 0.35f) * 0.36f).coerceIn(0f, 0.28f)))
-                    )
-                }
-            }
+            // Real cropped blurred wallpaper behind this widget/folder card!
+            val blurBmp = if (widgetBlur > 0.5f) backdrop.widgetBlurred else null
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .waterdropGlass(cornerRadius, glassAlpha, borderAlpha, waterdrop, tintColor, refraction, strength)
+                    .waterdropGlass(cornerRadius, glassAlpha, borderAlpha, waterdrop, tintColor, refraction, strength, blurBmp)
             )
         }
         content()
