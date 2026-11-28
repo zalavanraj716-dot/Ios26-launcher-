@@ -218,7 +218,7 @@ fun HomeScreenView(
                 glassAlpha = lockState.glassAlpha,
                 blurRadius = lockState.blurRadius,
                 borderAlpha = lockState.borderAlpha,
-                onClick = onOpenSearch
+                onClick = { showSearch = true }
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
@@ -435,7 +435,7 @@ private fun TodayGlassPage(
             glassAlpha = lockState.glassAlpha,
             blurRadius = lockState.blurRadius,
             borderAlpha = lockState.borderAlpha,
-            onClick = { showSearch = true }
+            onClick = onOpenSearch
         ) {
             Row(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
