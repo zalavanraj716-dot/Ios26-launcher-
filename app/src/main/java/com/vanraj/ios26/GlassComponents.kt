@@ -58,6 +58,10 @@ data class LockCustomState(
     val clockTopOffsetDp: Int = 28,
     val clockThickness: Float = 0.65f,
     val clockGlassStyle: String = "waterdrop_frosted",
+    val clockFontIndex: Int = 0,
+    val clockColorArgb: Long = 0xFFFFFFFFL,
+    val clockOpacity: Float = 0.72f,
+    val clockGlassMode: Boolean = true,
     val depthEffectEnabled: Boolean = true,
     val depthSensitivity: Float = 0.55f,
     val depthHeightFraction: Float = 0.42f,
@@ -99,6 +103,10 @@ object LauncherPrefs {
             clockTopOffsetDp = p.getInt("clockTopOffsetDp", 28),
             clockThickness = p.getFloat("clockThickness", 0.65f),
             clockGlassStyle = p.getString("clockGlassStyle", "waterdrop_frosted") ?: "waterdrop_frosted",
+            clockFontIndex = p.getInt("clockFontIndex", 0),
+            clockColorArgb = p.getLong("clockColorArgb", 0xFFFFFFFFL),
+            clockOpacity = p.getFloat("clockOpacity", 0.72f),
+            clockGlassMode = p.getBoolean("clockGlassMode", true),
             depthEffectEnabled = p.getBoolean("depthEffectEnabled", true),
             depthSensitivity = p.getFloat("depthSensitivity", 0.55f),
             depthHeightFraction = p.getFloat("depthHeightFraction", 0.42f),
@@ -137,6 +145,10 @@ object LauncherPrefs {
             .putInt("clockTopOffsetDp", s.clockTopOffsetDp)
             .putFloat("clockThickness", s.clockThickness)
             .putString("clockGlassStyle", s.clockGlassStyle)
+            .putInt("clockFontIndex", s.clockFontIndex)
+            .putLong("clockColorArgb", s.clockColorArgb)
+            .putFloat("clockOpacity", s.clockOpacity)
+            .putBoolean("clockGlassMode", s.clockGlassMode)
             .putBoolean("depthEffectEnabled", s.depthEffectEnabled)
             .putFloat("depthSensitivity", s.depthSensitivity)
             .putFloat("depthHeightFraction", s.depthHeightFraction)
@@ -371,9 +383,9 @@ fun Modifier.waterdropGlass(
         )
         val innerDepth = Brush.verticalGradient(
             listOf(
-                Color.Black.copy(alpha = (0.08f * rf * st).coerceIn(0f, 0.20f)),
+                Color.Black.copy(alpha = (0.04f * rf * st).coerceIn(0f, 0.10f)),
                 Color.Transparent,
-                Color.Black.copy(alpha = (0.15f * power).coerceIn(0f, 0.30f))
+                Color.Black.copy(alpha = (0.07f * power).coerceIn(0f, 0.14f))
             ),
             startY = 0f, endY = size.height
         )
@@ -457,6 +469,30 @@ fun rememberIosClockFontForThickness(thickness: Float): FontFamily {
     }
     return remember(context, file) {
         runCatching { FontFamily(Typeface.createFromAsset(context.assets, file)) }
+            .getOrDefault(FontFamily.Default)
+    }
+}
+
+@Composable
+
+@Composable
+fun rememberIosClockFontByStyle(fontIndex: Int, thickness: Float): FontFamily {
+    val context = LocalContext.current
+    val assetFile = when (fontIndex) {
+        0 -> when {
+            thickness < 0.22f -> "fonts/TextUltralight.otf"
+            thickness < 0.45f -> "fonts/TextLight.otf"
+            thickness < 0.68f -> "fonts/TextMedium.otf"
+            thickness < 0.85f -> "fonts/TextSemiBold.ttf"
+            else -> "fonts/Number.otf"
+        }
+        1 -> "fonts/NumberCorner.otf"
+        2 -> if (thickness < 0.50f) "fonts/TextLight.otf" else "fonts/TextSemiBold.ttf"
+        else -> null
+    }
+    if (assetFile == null) return FontFamily.Serif
+    return remember(context, assetFile) {
+        runCatching { FontFamily(Typeface.createFromAsset(context.assets, assetFile)) }
             .getOrDefault(FontFamily.Default)
     }
 }

@@ -2,6 +2,9 @@ package com.vanraj.ios26
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -16,6 +19,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -29,6 +35,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -52,6 +59,10 @@ enum class IosWidgetType(val title: String) {
     BATTERY("Battery"),
     CLOCK("Clock"),
     SUGGESTIONS("Siri Suggestions")
+}
+
+private enum class WidgetPopupMode {
+    MENU, ADD_WIDGET, CUSTOMIZE, EDIT_PAGES
 }
 
 private val widgetColorSwatches = listOf(
@@ -85,10 +96,17 @@ fun IosTodayWidgetPage(
     var useAnalogClock by remember { mutableStateOf(false) }
 
     var openedWidget by remember { mutableStateOf<IosWidgetType?>(null) }
-    var showEditGallery by remember { mutableStateOf(false) }
+    var popupMode by remember { mutableStateOf(WidgetPopupMode.MENU) }
+    var highlightedMenuIdx by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(openedWidget, showEditGallery) {
-        onWidgetModalChanged(openedWidget != null || showEditGallery)
+    val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null && WallpaperStore.savePickedWallpaper(context, uri)) {
+            onUpdateLockState(lockState.copy(wallpaperVersion = lockState.wallpaperVersion + 1))
+        }
+    }
+
+    LaunchedEffect(openedWidget) {
+        onWidgetModalChanged(openedWidget != null)
     }
 
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -114,7 +132,7 @@ fun IosTodayWidgetPage(
             LiquidGlassSurface(
                 modifier = Modifier.fillMaxWidth().height(158.dp),
                 cornerRadius = 28.dp, glassAlpha = lockState.glassAlpha, borderAlpha = lockState.borderAlpha, tintColor = widgetTint,
-                onClick = { openedWidget = IosWidgetType.WEATHER }
+                onClick = { openedWidget = IosWidgetType.WEATHER; popupMode = WidgetPopupMode.MENU; highlightedMenuIdx = 0 }
             ) { IosWeatherHourlyContent(clockNumFont, iosSemiFont, iosMediumFont) }
         }
 
@@ -124,14 +142,14 @@ fun IosTodayWidgetPage(
                     LiquidGlassSurface(
                         modifier = Modifier.weight(1f).aspectRatio(1f),
                         cornerRadius = 28.dp, glassAlpha = lockState.glassAlpha, borderAlpha = lockState.borderAlpha, tintColor = widgetTint,
-                        onClick = { openedWidget = IosWidgetType.BATTERY }
+                        onClick = { openedWidget = IosWidgetType.BATTERY; popupMode = WidgetPopupMode.MENU; highlightedMenuIdx = 0 }
                     ) { IosBatteryWidgetContent(batteryPct, clockNumFont) }
                 }
                 if (showClock) {
                     LiquidGlassSurface(
                         modifier = Modifier.weight(1f).aspectRatio(1f),
                         cornerRadius = 28.dp, glassAlpha = lockState.glassAlpha, borderAlpha = lockState.borderAlpha, tintColor = widgetTint,
-                        onClick = { openedWidget = IosWidgetType.CLOCK }
+                        onClick = { openedWidget = IosWidgetType.CLOCK; popupMode = WidgetPopupMode.MENU; highlightedMenuIdx = 0 }
                     ) {
                         if (useAnalogClock) IosAnalogClockContent(cal, clockNumFont)
                         else IosBezelDigitalClockContent(hhmm, secStr, clockFont, iosSemiFont)
@@ -144,7 +162,7 @@ fun IosTodayWidgetPage(
             LiquidGlassSurface(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 28.dp, glassAlpha = lockState.glassAlpha, borderAlpha = lockState.borderAlpha, tintColor = widgetTint,
-                onClick = { openedWidget = IosWidgetType.SUGGESTIONS }
+                onClick = { openedWidget = IosWidgetType.SUGGESTIONS; popupMode = WidgetPopupMode.MENU; highlightedMenuIdx = 0 }
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     suggestions.take(8).chunked(4).forEach { rowApps ->
@@ -161,116 +179,163 @@ fun IosTodayWidgetPage(
                 }
             }
         }
-
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
     }
 
-    if (openedWidget != null || showEditGallery) {
-        Dialog(onDismissRequest = { openedWidget = null; showEditGallery = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            val animScale = remember { Animatable(0.78f) }
+    // Exact Image 1 (186230.jpg) Liquid Glass Popup when any Widget is tapped!
+    if (openedWidget != null) {
+        Dialog(onDismissRequest = { openedWidget = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            val animScale = remember { Animatable(0.76f) }
             val animAlpha = remember { Animatable(0f) }
-            LaunchedEffect(openedWidget, showEditGallery) {
-                animScale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow * lockState.animationSpeed))
+            LaunchedEffect(openedWidget) {
+                animScale.animateTo(1f, spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMediumLow * lockState.animationSpeed))
             }
-            LaunchedEffect(openedWidget, showEditGallery) {
-                animAlpha.animateTo(1f, spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMedium * lockState.animationSpeed))
+            LaunchedEffect(openedWidget) {
+                animAlpha.animateTo(1f, spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMedium))
             }
 
             Box(
-                modifier = Modifier.fillMaxSize()
-                    .background(Color.Black.copy(alpha = (lockState.wallpaperDimAlpha + 0.22f).coerceIn(0.18f, 0.65f) * animAlpha.value))
-                    .clickable { openedWidget = null; showEditGallery = false }
-                    .padding(horizontal = 20.dp, vertical = 28.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.14f * animAlpha.value))
+                    .clickable { openedWidget = null }
+                    .padding(horizontal = 24.dp, vertical = 28.dp),
                 contentAlignment = Alignment.Center
             ) {
+                // Vivid Curved Liquid-Glass Floating Card (matching Image 1!)
                 LiquidGlassSurface(
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
                         .graphicsLayer { scaleX = animScale.value; scaleY = animScale.value; alpha = animAlpha.value }
                         .pointerInput(Unit) {
                             var dragY = 0f
                             detectVerticalDragGestures(
                                 onDragStart = { dragY = 0f },
-                                onDragEnd = { if (dragY > 130f) { openedWidget = null; showEditGallery = false }; dragY = 0f },
+                                onDragEnd = { if (dragY > 130f) openedWidget = null; dragY = 0f },
                                 onVerticalDrag = { _, amt -> if (amt > 0f) dragY += amt }
                             )
                         }
                         .clickable(enabled = false) {},
-                    cornerRadius = 32.dp, glassAlpha = (lockState.glassAlpha + 0.12f).coerceAtMost(0.48f), borderAlpha = lockState.borderAlpha, tintColor = widgetTint
+                    cornerRadius = 34.dp,
+                    glassAlpha = (lockState.glassAlpha + 0.04f).coerceIn(0.14f, 0.36f),
+                    borderAlpha = (lockState.borderAlpha + 0.25f).coerceAtMost(0.98f),
+                    tintColor = widgetTint
                 ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        if (openedWidget != null) {
-                            LiquidGlassSurface(
-                                modifier = Modifier.size(if (openedWidget == IosWidgetType.WEATHER) 280.dp else 178.dp, 168.dp),
-                                cornerRadius = 26.dp, glassAlpha = lockState.glassAlpha + 0.04f, borderAlpha = lockState.borderAlpha, tintColor = widgetTint
+                    when (popupMode) {
+                        WidgetPopupMode.MENU -> {
+                            // Exact 4-row iOS 26 Liquid Glass Menu from Image 1
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                when (openedWidget) {
-                                    IosWidgetType.WEATHER -> IosWeatherHourlyContent(clockNumFont, iosSemiFont, iosMediumFont)
-                                    IosWidgetType.BATTERY -> IosBatteryWidgetContent(batteryPct, clockNumFont)
-                                    IosWidgetType.CLOCK -> if (useAnalogClock) IosAnalogClockContent(cal, clockNumFont) else IosBezelDigitalClockContent(hhmm, secStr, clockFont, iosSemiFont)
-                                    IosWidgetType.SUGGESTIONS -> Row(modifier = Modifier.fillMaxSize().padding(14.dp), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
-                                        suggestions.take(3).forEach { app ->
-                                            Image(bitmap = app.icon, contentDescription = app.name, contentScale = ContentScale.Crop, modifier = Modifier.size(iconSize).clip(RoundedCornerShape(iconCorner)).clickable { openedWidget = null; launchAppFromWidget(context, app.pkg) })
-                                        }
-                                    }
-                                    null -> {}
-                                }
+                                LiquidPopupMenuItem(
+                                    icon = Icons.Rounded.AddToPhotos,
+                                    label = "Add Widget",
+                                    highlighted = highlightedMenuIdx == 0,
+                                    fontFamily = iosSemiFont
+                                ) { highlightedMenuIdx = 0; popupMode = WidgetPopupMode.ADD_WIDGET }
+
+                                LiquidPopupMenuItem(
+                                    icon = Icons.Rounded.Brush,
+                                    label = "Customize",
+                                    highlighted = highlightedMenuIdx == 1,
+                                    fontFamily = iosSemiFont
+                                ) { highlightedMenuIdx = 1; popupMode = WidgetPopupMode.CUSTOMIZE }
+
+                                LiquidPopupMenuItem(
+                                    icon = Icons.Rounded.Wallpaper,
+                                    label = "Edit Wallpaper",
+                                    highlighted = highlightedMenuIdx == 2,
+                                    fontFamily = iosSemiFont
+                                ) { highlightedMenuIdx = 2; wallpaperPicker.launch("image/*"); openedWidget = null }
+
+                                LiquidPopupMenuItem(
+                                    icon = Icons.Rounded.Layers,
+                                    label = "Edit Pages",
+                                    highlighted = highlightedMenuIdx == 3,
+                                    fontFamily = iosSemiFont
+                                ) { highlightedMenuIdx = 3; popupMode = WidgetPopupMode.EDIT_PAGES }
                             }
-                            if (openedWidget == IosWidgetType.CLOCK) {
+                        }
+
+                        WidgetPopupMode.ADD_WIDGET -> {
+                            Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("Add / Remove Widgets", color = Color.White, fontSize = 18.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold)
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    WidgetPillChip("Weather", showWeather, Modifier.weight(1f)) { showWeather = !showWeather }
+                                    WidgetPillChip("Battery", showBattery, Modifier.weight(1f)) { showBattery = !showBattery }
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    WidgetPillChip("Clock", showClock, Modifier.weight(1f)) { showClock = !showClock }
+                                    WidgetPillChip("Suggestions", showSuggestions, Modifier.weight(1f)) { showSuggestions = !showSuggestions }
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     WidgetPillChip("Digital Bezel", !useAnalogClock) { useAnalogClock = false }
                                     WidgetPillChip("Analog Dial", useAnalogClock) { useAnalogClock = true }
                                 }
-                            }
-                        } else {
-                            Text("Edit Widgets", color = Color.White, fontSize = 18.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold)
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                WidgetPillChip("Weather", showWeather, Modifier.weight(1f)) { showWeather = !showWeather }
-                                WidgetPillChip("Battery", showBattery, Modifier.weight(1f)) { showBattery = !showBattery }
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                WidgetPillChip("Clock", showClock, Modifier.weight(1f)) { showClock = !showClock }
-                                WidgetPillChip("Suggestions", showSuggestions, Modifier.weight(1f)) { showSuggestions = !showSuggestions }
-                            }
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            widgetColorSwatches.chunked(7).forEach { rowColors ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    rowColors.forEach { argb ->
-                                        val selected = lockState.widgetTintArgb == argb
-                                        Box(
-                                            modifier = Modifier.size(28.dp).clip(CircleShape)
-                                                .background(if (argb == 0L) Color.White.copy(alpha = 0.25f) else Color(argb))
-                                                .border(if (selected) 2.5.dp else 1.dp, if (selected) Color(0xFF0A84FF) else Color.White.copy(alpha = 0.65f), CircleShape)
-                                                .clickable { onUpdateLockState(lockState.copy(widgetTintArgb = argb)) },
-                                            contentAlignment = Alignment.Center
-                                        ) { if (argb == 0L) Text("⊘", color = Color(0xFFFF3B30), fontSize = 14.sp) }
-                                    }
+                                Box(modifier = Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF0A84FF)).clickable { openedWidget = null }, contentAlignment = Alignment.Center) {
+                                    Text("Done", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
 
-                        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Widget Heavy Blur: ${lockState.widgetBlurDp.toInt()}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Slider(lockState.widgetBlurDp, { onUpdateLockState(lockState.copy(widgetBlurDp = it.coerceIn(0f, 80f))) }, valueRange = 0f..80f)
-                            Text("Background Blur: ${lockState.todayBgBlurDp.toInt()}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Slider(lockState.todayBgBlurDp, { onUpdateLockState(lockState.copy(todayBgBlurDp = it.coerceIn(0f, 80f))) }, valueRange = 0f..80f)
-                            Text("Waterdrop Strength: ${(lockState.waterdropStrength * 100).toInt()}%", color = Color(0xFF64D2FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Slider(lockState.waterdropStrength, { onUpdateLockState(lockState.copy(waterdropStrength = it.coerceIn(0.4f, 2.2f))) }, valueRange = 0.4f..2.2f)
-                            Text("Waterdrop Glass: ${(lockState.waterdropIntensity * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Slider(lockState.waterdropIntensity, { onUpdateLockState(lockState.copy(waterdropIntensity = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
-                            Text("Droplet Lens Rim: ${(lockState.waterdropRefraction * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Slider(lockState.waterdropRefraction, { onUpdateLockState(lockState.copy(waterdropRefraction = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
+                        WidgetPopupMode.CUSTOMIZE -> {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text("Customize ${openedWidget?.title ?: "Widget"}", color = Color.White, fontSize = 17.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold)
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    widgetColorSwatches.chunked(7).forEach { rowColors ->
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            rowColors.forEach { argb ->
+                                                val selected = lockState.widgetTintArgb == argb
+                                                Box(
+                                                    modifier = Modifier.size(28.dp).clip(CircleShape)
+                                                        .background(if (argb == 0L) Color.White.copy(alpha = 0.25f) else Color(argb))
+                                                        .border(if (selected) 2.5.dp else 1.dp, if (selected) Color(0xFF0A84FF) else Color.White.copy(alpha = 0.65f), CircleShape)
+                                                        .clickable { onUpdateLockState(lockState.copy(widgetTintArgb = argb)) },
+                                                    contentAlignment = Alignment.Center
+                                                ) { if (argb == 0L) Text("⊘", color = Color(0xFFFF3B30), fontSize = 14.sp) }
+                                            }
+                                        }
+                                    }
+                                }
+                                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("Widget Heavy Blur: ${lockState.widgetBlurDp.toInt()}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Slider(lockState.widgetBlurDp, { onUpdateLockState(lockState.copy(widgetBlurDp = it.coerceIn(0f, 80f))) }, valueRange = 0f..80f)
+                                    Text("Background Blur: ${lockState.todayBgBlurDp.toInt()}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Slider(lockState.todayBgBlurDp, { onUpdateLockState(lockState.copy(todayBgBlurDp = it.coerceIn(0f, 80f))) }, valueRange = 0f..80f)
+                                    Text("Waterdrop Strength: ${(lockState.waterdropStrength * 100).toInt()}%", color = Color(0xFF64D2FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Slider(lockState.waterdropStrength, { onUpdateLockState(lockState.copy(waterdropStrength = it.coerceIn(0.4f, 2.2f))) }, valueRange = 0.4f..2.2f)
+                                    Text("Droplet Lens Rim: ${(lockState.waterdropRefraction * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Slider(lockState.waterdropRefraction, { onUpdateLockState(lockState.copy(waterdropRefraction = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
+                                }
+                                Box(modifier = Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF0A84FF)).clickable { openedWidget = null }, contentAlignment = Alignment.Center) {
+                                    Text("Done", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
 
-                        Box(
-                            modifier = Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp)).background(Color(0xFF0A84FF)).clickable { openedWidget = null; showEditGallery = false },
-                            contentAlignment = Alignment.Center
-                        ) { Text("Done", color = Color.White, fontSize = 16.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold) }
+                        WidgetPopupMode.EDIT_PAGES -> {
+                            Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("Edit Pages & Icons", color = Color.White, fontSize = 17.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold)
+                                Text("App Icon Size: ${lockState.iconSizeDp.toInt()}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Slider(lockState.iconSizeDp, { onUpdateLockState(lockState.copy(iconSizeDp = it.coerceIn(44f, 76f))) }, valueRange = 44f..76f)
+                                Text("App Library Icon Size: ${lockState.appLibraryIconSizeDp.toInt()}dp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Slider(lockState.appLibraryIconSizeDp, { onUpdateLockState(lockState.copy(appLibraryIconSizeDp = it.coerceIn(36f, 62f))) }, valueRange = 36f..62f)
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    WidgetPillChip(if (lockState.showAppLabels) "Labels: ON" else "Labels: OFF", lockState.showAppLabels, Modifier.weight(1f)) {
+                                        onUpdateLockState(lockState.copy(showAppLabels = !lockState.showAppLabels))
+                                    }
+                                    WidgetPillChip("Lock Screen", false, Modifier.weight(1f)) { openedWidget = null; onOpenLockScreen() }
+                                }
+                                Box(modifier = Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF0A84FF)).clickable { openedWidget = null }, contentAlignment = Alignment.Center) {
+                                    Text("Done", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -279,10 +344,52 @@ fun IosTodayWidgetPage(
 }
 
 @Composable
+private fun LiquidPopupMenuItem(
+    icon: ImageVector,
+    label: String,
+    highlighted: Boolean,
+    fontFamily: androidx.compose.ui.text.font.FontFamily,
+    onClick: () -> Unit
+) {
+    val bgBrush = if (highlighted) {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.34f),
+                Color.White.copy(alpha = 0.14f),
+                Color.White.copy(alpha = 0.22f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(bgBrush)
+            .then(if (highlighted) Modifier.border(1.dp, Color.White.copy(alpha = 0.48f), RoundedCornerShape(22.dp)) else Modifier)
+            .clickable { onClick() }
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(24.dp))
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 19.sp,
+            fontFamily = fontFamily,
+            fontWeight = FontWeight.Medium,
+            style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.22f), Offset(0f, 2f), 6f))
+        )
+    }
+}
+
+@Composable
 private fun IosWeatherHourlyContent(numberFont: androidx.compose.ui.text.font.FontFamily, semiFont: androidx.compose.ui.text.font.FontFamily, medFont: androidx.compose.ui.text.font.FontFamily) {
     val hours = listOf("21" to "23°", "22" to "23°", "23" to "22°", "00" to "21°", "01" to "20°", "02" to "19°")
     Column(
-        modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF151C28).copy(alpha = 0.72f), Color(0xFF1F2B3E).copy(alpha = 0.68f)))).padding(horizontal = 16.dp, vertical = 14.dp),
+        modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF151C28).copy(alpha = 0.62f), Color(0xFF1F2B3E).copy(alpha = 0.56f)))).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {

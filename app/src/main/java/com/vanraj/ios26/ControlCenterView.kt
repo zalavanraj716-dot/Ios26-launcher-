@@ -15,6 +15,9 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -140,17 +143,20 @@ fun ControlCenterView(
     var timerActive by remember { mutableStateOf(false) }
     var mirrorOn by remember { mutableStateOf(false) }
     var torchLevel by remember { mutableIntStateOf(3) }
-    var isPlaying by remember { mutableStateOf(SystemMediaHelper.isMusicActive(context)) }
-    var musicProgress by remember { mutableFloatStateOf(0.32f) }
+    var mediaInfo by remember { mutableStateOf(RealMediaController.readState(context)) }
+    var isPlaying by remember { mutableStateOf(mediaInfo.isPlaying) }
+    var musicProgress by remember { mutableFloatStateOf(0f) }
 
     var brightness by remember { mutableFloatStateOf(SystemBrightnessHelper.getCurrentBrightness(context)) }
     var volume by remember { mutableFloatStateOf(SystemVolumeHelper.getCurrentVolume(context)) }
 
     LaunchedEffect(Unit) {
         while (true) {
-            isPlaying = SystemMediaHelper.isMusicActive(context)
-            if (isPlaying) musicProgress = (musicProgress + 0.01f) % 1f
-            delay(1500L)
+            val info = RealMediaController.readState(context)
+            mediaInfo = info
+            isPlaying = info.isPlaying
+            musicProgress = if (info.durationMs > 0L) (info.positionMs.toFloat() / info.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+            delay(800L)
         }
     }
 
@@ -282,19 +288,25 @@ fun ControlCenterView(
                                     )
                                 ),
                                 contentAlignment = Alignment.Center
-                            ) { Text("♫", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+                            ) {
+                                if (mediaInfo.artwork != null) {
+                                    Image(bitmap = mediaInfo.artwork!!, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                } else {
+                                    Text("♫", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
                             Box(modifier = Modifier.size(30.dp).waterdropGlass(15.dp, fillAlpha + 0.04f, borderAlpha * 0.7f, waterdrop, refraction = refraction), contentAlignment = Alignment.Center) {
                                 Canvas(modifier = Modifier.size(15.dp)) { drawAntennaIcon(Color.White) }
                             }
                         }
                         Column {
-                            Text(if (isPlaying) "Now Playing" else "Music", color = Color.White, fontSize = 14.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold, maxLines = 1)
-                            Text(if (isPlaying) "Tap to expand" else "Tap to open player", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, maxLines = 1)
+                            Text(mediaInfo.title, color = Color.White, fontSize = 14.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(mediaInfo.artist, color = Color.White.copy(alpha = 0.76f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("◀◀", color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, modifier = Modifier.clickable { SystemMediaHelper.sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS) }.padding(4.dp))
-                            Text(if (isPlaying) "❚❚" else "▶", color = Color.White, fontSize = 22.sp, modifier = Modifier.clickable { SystemMediaHelper.sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); isPlaying = !isPlaying }.padding(4.dp))
-                            Text("▶▶", color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, modifier = Modifier.clickable { SystemMediaHelper.sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_NEXT) }.padding(4.dp))
+                            Text("◀◀", color = Color.White.copy(alpha = 0.90f), fontSize = 14.sp, modifier = Modifier.clickable { RealMediaController.previous(context) }.padding(4.dp))
+                            Text(if (isPlaying) "❚❚" else "▶", color = Color.White, fontSize = 22.sp, modifier = Modifier.clickable { RealMediaController.playPause(context); isPlaying = !isPlaying }.padding(4.dp))
+                            Text("▶▶", color = Color.White.copy(alpha = 0.90f), fontSize = 14.sp, modifier = Modifier.clickable { RealMediaController.next(context) }.padding(4.dp))
                         }
                     }
                 }
@@ -490,39 +502,71 @@ fun ControlCenterView(
                         CcPopupType.MUSIC -> {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Box(
-                                    modifier = Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).background(
+                                    modifier = Modifier.size(76.dp).clip(RoundedCornerShape(18.dp)).background(
                                         Brush.linearGradient(listOf(Color(0xFFFA2D48), Color(0xFFFF6A88), Color(0xFF5856D6)))
-                                    ).clickable { SystemMediaHelper.openMusicApp(context); activePopup = null },
+                                    ).clickable { RealMediaController.openActivePlayer(context); activePopup = null },
                                     contentAlignment = Alignment.Center
-                                ) { Text("♫", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold) }
+                                ) {
+                                    if (mediaInfo.artwork != null) {
+                                        Image(bitmap = mediaInfo.artwork!!, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                    } else {
+                                        Text("♫", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("iPhone Audio", color = Color(0xFF64D2FF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    Text(if (isPlaying) "Now Playing" else "Not Playing", color = Color.White, fontSize = 18.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold)
-                                    Text("Tap artwork to open Music app", color = Color.White.copy(0.72f), fontSize = 12.sp)
+                                    Text(if (isPlaying) "NOW PLAYING" else "MUSIC PLAYER", color = Color(0xFF64D2FF), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    Text(mediaInfo.title, color = Color.White, fontSize = 17.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(mediaInfo.artist, color = Color.White.copy(0.78f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 Box(
                                     modifier = Modifier.size(36.dp).clip(CircleShape).background(Color.White.copy(0.18f)).clickable { openSettingsAction(context, Settings.ACTION_BLUETOOTH_SETTINGS) },
                                     contentAlignment = Alignment.Center
                                 ) { Canvas(Modifier.size(18.dp)) { drawAntennaIcon(Color.White) } }
                             }
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Slider(value = musicProgress, onValueChange = { musicProgress = it }, valueRange = 0f..1f)
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("1:12", color = Color.White.copy(0.65f), fontSize = 11.sp)
-                                    Text("-2:34", color = Color.White.copy(0.65f), fontSize = 11.sp)
+
+                            if (!mediaInfo.hasAccess) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF0A84FF))
+                                        .clickable { RealMediaController.openNotificationAccessSettings(context) }
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("Enable Live Song, Seek & Full Control", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
-                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                                Text("◀◀", color = Color.White, fontSize = 24.sp, modifier = Modifier.clip(CircleShape).clickable { SystemMediaHelper.sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS) }.padding(12.dp))
+
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Slider(
+                                    value = musicProgress,
+                                    onValueChange = { v ->
+                                        musicProgress = v
+                                        if (mediaInfo.durationMs > 0L) {
+                                            RealMediaController.seekTo(context, (v * mediaInfo.durationMs).toLong())
+                                        }
+                                    },
+                                    valueRange = 0f..1f
+                                )
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(RealMediaController.formatTime(mediaInfo.positionMs), color = Color.White.copy(0.72f), fontSize = 11.sp)
+                                    val rem = (mediaInfo.durationMs - mediaInfo.positionMs).coerceAtLeast(0L)
+                                    Text(if (mediaInfo.durationMs > 0L) "-${RealMediaController.formatTime(rem)}" else "--:--", color = Color.White.copy(0.72f), fontSize = 11.sp)
+                                }
+                            }
+
+                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                                Text("-15s", color = Color.White.copy(0.85f), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(CircleShape).clickable { RealMediaController.skipBy(context, -15_000L) }.padding(8.dp))
+                                Text("◀◀", color = Color.White, fontSize = 22.sp, modifier = Modifier.clip(CircleShape).clickable { RealMediaController.previous(context) }.padding(10.dp))
                                 Box(
-                                    modifier = Modifier.size(60.dp).clip(CircleShape).background(Color.White.copy(0.20f))
-                                        .clickable { SystemMediaHelper.sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); isPlaying = !isPlaying },
+                                    modifier = Modifier.size(62.dp).clip(CircleShape).background(Color.White.copy(0.24f))
+                                        .clickable { RealMediaController.playPause(context); isPlaying = !isPlaying },
                                     contentAlignment = Alignment.Center
                                 ) { Text(if (isPlaying) "❚❚" else "▶", color = Color.White, fontSize = 26.sp) }
-                                Text("▶▶", color = Color.White, fontSize = 24.sp, modifier = Modifier.clip(CircleShape).clickable { SystemMediaHelper.sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_NEXT) }.padding(12.dp))
+                                Text("▶▶", color = Color.White, fontSize = 22.sp, modifier = Modifier.clip(CircleShape).clickable { RealMediaController.next(context) }.padding(10.dp))
+                                Text("+15s", color = Color.White.copy(0.85f), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(CircleShape).clickable { RealMediaController.skipBy(context, 15_000L) }.padding(8.dp))
                             }
+
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Canvas(Modifier.size(18.dp)) { drawVolumeIcon(Color.White.copy(0.8f)) }
+                                Canvas(Modifier.size(18.dp)) { drawVolumeIcon(Color.White.copy(0.85f)) }
                                 Slider(value = volume, onValueChange = { volume = it; SystemVolumeHelper.setVolume(context, it) }, valueRange = 0f..1f, modifier = Modifier.weight(1f))
                             }
                         }
