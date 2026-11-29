@@ -1,4 +1,5 @@
 package com.vanraj.ios26
+import androidx.compose.ui.draw.blur
 import kotlinx.coroutines.launch
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -353,140 +354,40 @@ fun Modifier.realWaterdropBackdrop(
 }
 
 @Composable
-fun Modifier.liquidTouchRubberBand()
-            .waterdropGlass(
-    cornerRadius: Dp,
-    fillAlpha: Float,
-    borderAlpha: Float,
-    waterdropIntensity: Float,
-    tintColor: Color = Color.Transparent,
-    refraction: Float = LocalWaterdropRefraction.current,
-    strength: Float = LocalWaterdropStrength.current,
-    backdropBitmap: ImageBitmap? = null
-): Modifier {
-    val bd = LocalBackdropBlur.current
-    val withBackdrop = if (backdropBitmap != null || bd.wallpaper != null) {
-        this.realWaterdropBackdrop(backdropBitmap, bd.wallpaper, bd.rootWidthPx, bd.rootHeightPx, cornerRadius, refraction, strength)
-    } else {
-        this.clip(RoundedCornerShape(cornerRadius))
-    }
+fun Modifier.liquidTouchRubberBand(intensity: Float = 1f): Modifier = composed {
+    val scope = rememberCoroutineScope()
+    val scaleAnim = remember { Animatable(1f) }
+    val k = intensity.coerceIn(0.4f, 1.35f)
 
-    return withBackdrop.drawWithCache {
-        val w = waterdropIntensity.coerceIn(0f, 1f)
-        val rf = refraction.coerceIn(0f, 1f)
-        val st = strength.coerceIn(0.4f, 2.2f)
-        val power = (w * st).coerceIn(0f, 2.2f)
-        val radiusPx = cornerRadius.toPx().coerceAtMost(size.minDimension / 2f)
-        val cr = CornerRadius(radiusPx, radiusPx)
-
-        val baseGradient = Brush.linearGradient(
-            listOf(
-                Color.White.copy(alpha = (fillAlpha + 0.14f * power).coerceIn(0f, 0.56f)),
-                Color.White.copy(alpha = (fillAlpha * 0.30f).coerceIn(0.02f, 0.26f)),
-                Color(0xFFFFF8EE).copy(alpha = (fillAlpha + 0.11f * power).coerceIn(0f, 0.48f))
-            ),
-            Offset.Zero, Offset(size.width, size.height)
-        )
-        val topMeniscus = Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = (0.48f * power * (0.45f + 0.55f * rf)).coerceIn(0f, 0.88f)),
-                Color.White.copy(alpha = (0.14f * power).coerceIn(0f, 0.32f)),
-                Color.Transparent
-            ),
-            startY = 0f, endY = size.height * 0.28f
-        )
-        val cornerDroplet = Brush.radialGradient(
-            listOf(
-                Color.White.copy(alpha = (0.48f * power * rf).coerceIn(0f, 0.88f)),
-                Color(0xFFFFE5BE).copy(alpha = (0.22f * power * rf).coerceIn(0f, 0.48f)),
-                Color.Transparent
-            ),
-            center = Offset(size.width * 0.85f, size.height * 0.14f),
-            radius = (size.minDimension * 0.48f).coerceAtLeast(1f)
-        )
-        val topLeftSheen = Brush.radialGradient(
-            listOf(
-                Color.White.copy(alpha = (0.44f * power).coerceIn(0f, 0.84f)),
-                Color(0xFFD9F6FF).copy(alpha = (0.16f * power).coerceIn(0f, 0.38f)),
-                Color.Transparent
-            ),
-            center = Offset(size.width * 0.20f, size.height * 0.13f),
-            radius = (size.minDimension * 0.72f).coerceAtLeast(1f)
-        )
-        val bottomCaustic = Brush.radialGradient(
-            listOf(
-                Color(0xFFCFF4FF).copy(alpha = (0.36f * power * rf).coerceIn(0f, 0.76f)),
-                Color.White.copy(alpha = (0.16f * power).coerceIn(0f, 0.38f)),
-                Color.Transparent
-            ),
-            center = Offset(size.width * 0.74f, size.height * 0.90f),
-            radius = (size.minDimension * 0.68f).coerceAtLeast(1f)
-        )
-        val innerDepth = Brush.verticalGradient(
-            listOf(
-                Color.Black.copy(alpha = (0.04f * rf * st).coerceIn(0f, 0.10f)),
-                Color.Transparent,
-                Color.Black.copy(alpha = (0.07f * power).coerceIn(0f, 0.14f))
-            ),
-            startY = 0f, endY = size.height
-        )
-        val outerRim = Brush.linearGradient(
-            listOf(
-                Color.White.copy(alpha = (borderAlpha + 0.36f * power).coerceIn(0f, 1f)),
-                Color(0xFFCCF2FF).copy(alpha = (borderAlpha * 0.30f + 0.08f * st).coerceIn(0.06f, 0.55f)),
-                Color.White.copy(alpha = (borderAlpha * 0.90f + 0.18f * power).coerceIn(0f, 0.98f))
-            ),
-            Offset.Zero, Offset(size.width, size.height)
-        )
-        val liquidLensRing = Brush.linearGradient(
-            listOf(
-                Color.White.copy(alpha = (0.62f * power * rf).coerceIn(0f, 0.96f)),
-                Color.Transparent,
-                Color(0xFFFFF1D6).copy(alpha = (0.40f * power * rf).coerceIn(0f, 0.80f)),
-                Color(0xFFBDF0FF).copy(alpha = (0.42f * power * rf).coerceIn(0f, 0.84f))
-            ),
-            Offset.Zero, Offset(size.width, size.height)
-        )
-
-        val outerStrokePx = (1.15f + 0.95f * power).coerceAtMost(3.4f).dp.toPx()
-        val lensStrokePx = (2.4f * power * rf).coerceAtMost(5.8f).dp.toPx()
-        val insetPx = outerStrokePx + lensStrokePx * 0.55f
-        val specularStrokePx = (1.6f * power).coerceAtMost(3.8f).dp.toPx()
-
-        onDrawBehind {
-            if (tintColor != Color.Transparent) drawRoundRect(color = tintColor, cornerRadius = cr)
-            drawRoundRect(brush = baseGradient, cornerRadius = cr)
-            if (w > 0.01f) {
-                drawRoundRect(brush = innerDepth, cornerRadius = cr)
-                drawRoundRect(brush = topMeniscus, cornerRadius = cr)
-                drawRoundRect(brush = topLeftSheen, cornerRadius = cr)
-                if (rf > 0.05f) drawRoundRect(brush = cornerDroplet, cornerRadius = cr)
-                drawRoundRect(brush = bottomCaustic, cornerRadius = cr)
-                if (lensStrokePx > 0.5f && size.width > insetPx * 2f && size.height > insetPx * 2f) {
-                    val innerR = (radiusPx - insetPx).coerceAtLeast(0f)
-                    drawRoundRect(
-                        brush = liquidLensRing,
-                        topLeft = Offset(insetPx, insetPx),
-                        size = Size(size.width - insetPx * 2f, size.height - insetPx * 2f),
-                        cornerRadius = CornerRadius(innerR, innerR),
-                        style = Stroke(width = lensStrokePx)
-                    )
+    this
+        .graphicsLayer {
+            val s = scaleAnim.value
+            if (s != 1f) {
+                scaleX = s
+                scaleY = 2f - s
+            }
+        }
+        .pointerInput(k) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val startPos = down.position
+                val animJob = scope.launch {
+                    scaleAnim.animateTo(1f + 0.045f * k, spring(0.55f, Spring.StiffnessMedium))
                 }
-                if (st > 0.85f && size.width > radiusPx * 2.4f) {
-                    drawLine(
-                        brush = Brush.horizontalGradient(
-                            listOf(Color.Transparent, Color.White.copy(alpha = (0.50f * power).coerceIn(0f, 0.94f)), Color.Transparent)
-                        ),
-                        start = Offset(radiusPx * 0.7f, outerStrokePx * 1.15f),
-                        end = Offset(size.width - radiusPx * 0.7f, outerStrokePx * 1.15f),
-                        strokeWidth = specularStrokePx,
-                        cap = StrokeCap.Round
-                    )
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val ch = event.changes.firstOrNull { it.id == down.id }
+                    if (ch == null || !ch.pressed) break
+                    if (kotlin.math.abs(ch.position.x - startPos.x) > 16f || kotlin.math.abs(ch.position.y - startPos.y) > 16f) {
+                        animJob.cancel()
+                        break
+                    }
+                }
+                scope.launch {
+                    scaleAnim.animateTo(1f, spring(0.42f, Spring.StiffnessMediumLow))
                 }
             }
-            drawRoundRect(brush = outerRim, cornerRadius = cr, style = Stroke(width = outerStrokePx))
         }
-    }
 }
 
 @Composable
@@ -732,3 +633,7 @@ fun Modifier.liquidTouchRubberBand(intensity: Float = 1f): Modifier = composed {
             }
         }
 }
+
+
+fun Modifier.conditionalBlur(radiusDp: Float): Modifier =
+    if (radiusDp > 0.5f) this.blur(radiusDp.dp) else this

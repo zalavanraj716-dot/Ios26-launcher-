@@ -187,7 +187,7 @@ fun ControlCenterView(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        Box(modifier = Modifier.fillMaxSize().blur(popupBlurDp.dp)) {
+        Box(modifier = Modifier.fillMaxSize().conditionalBlur(popupBlurDp)) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()

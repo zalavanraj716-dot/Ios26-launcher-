@@ -36,7 +36,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
@@ -96,7 +95,6 @@ fun HomeScreenView(
     LaunchedEffect(searchTrigger) { if (searchTrigger > 0) showSearch = true }
     LaunchedEffect(Unit) { batteryPct = readBatteryLevel(context) }
 
-    // Apply saved custom icon order so moved icons stay permanently where placed!
     val orderedApps = remember(apps, lockState.appOrderCsv) {
         if (lockState.appOrderCsv.isBlank()) apps
         else {
@@ -108,6 +106,10 @@ fun HomeScreenView(
             apps.forEach { if (it.pkg !in seen) result.add(it) }
             result
         }
+    }
+
+    val pkgIndexMap = remember(orderedApps) {
+        orderedApps.withIndex().associate { it.value.pkg to it.index }
     }
 
     fun moveAppInOrder(fromPkg: String, targetGlobalIdx: Int) {
@@ -159,23 +161,14 @@ fun HomeScreenView(
         label = "homeOverlayBlur"
     )
 
-    // Smooth iOS jiggle angle when in Edit/Move Mode
-    val jiggleAnim = rememberInfiniteTransition(label = "jiggle")
-    val jiggleDeg by jiggleAnim.animateFloat(
-        initialValue = -2.2f,
-        targetValue = 2.2f,
-        animationSpec = infiniteRepeatable(tween(130, easing = LinearEasing), RepeatMode.Reverse),
-        label = "jiggleDeg"
-    )
-
+    // Only apply blur when overlay is actually open (ZERO GPU blur pass during normal scrolling!)
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .blur(overlayBlurDp.dp)
+            .conditionalBlur(overlayBlurDp)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Strict safe-width math so 4 columns NEVER touch or clip left/right screen edges!
         val safeIconMax = ((maxWidth - 78.dp) / 4f).coerceIn(42.dp, 60.dp)
         val iconSize = lockState.iconSizeDp.coerceIn(42f, 76f).dp.coerceAtMost(safeIconMax)
         val dockIconSize = iconSize.coerceAtMost(58.dp)
@@ -189,7 +182,6 @@ fun HomeScreenView(
                 .padding(vertical = 6.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top bar in Edit Mode (tap Done to save & exit moving icons)
             if (editMode) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -257,7 +249,7 @@ fun HomeScreenView(
                                     }
                                 }
                                 items(pageApps, key = { it.pkg }) { app ->
-                                    val globalIdx = orderedApps.indexOfFirst { it.pkg == app.pkg }.coerceAtLeast(0)
+                                    val globalIdx = pkgIndexMap[app.pkg] ?: 0
                                     MovableAppTileItem(
                                         app = app,
                                         iconSize = iconSize,
@@ -265,7 +257,6 @@ fun HomeScreenView(
                                         useIphoneIcons = lockState.useIphoneIcons,
                                         editMode = editMode,
                                         selectedForSwap = selectedMovePkg == app.pkg,
-                                        jiggleDeg = if (editMode) jiggleDeg else 0f,
                                         cellWidthPx = cellWidthPx,
                                         cellHeightPx = cellHeightPx,
                                         fontFamily = iosMediumFont,
@@ -328,7 +319,6 @@ fun HomeScreenView(
                 }
             }
 
-            // Dock with safe horizontal padding so left/right borders never clip
             Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
                 LiquidGlassSurface(
                     modifier = Modifier.fillMaxWidth().height((dockIconSize + 24.dp).coerceAtLeast(76.dp)),
@@ -342,7 +332,7 @@ fun HomeScreenView(
                         dockApps.forEach { app ->
                             Box(
                                 modifier = Modifier
-                                    .liquidTouchRubberBand(1.15f)
+                                    .liquidTouchRubberBand(1.0f)
                                     .combinedClickable(
                                         onClick = {
                                             if (editMode) {
@@ -455,7 +445,6 @@ private fun MovableAppTileItem(
     useIphoneIcons: Boolean,
     editMode: Boolean,
     selectedForSwap: Boolean,
-    jiggleDeg: Float,
     cellWidthPx: Float,
     cellHeightPx: Float,
     fontFamily: androidx.compose.ui.text.font.FontFamily,
@@ -463,54 +452,61 @@ private fun MovableAppTileItem(
     onTap: () -> Unit,
     onDragDropDelta: (dCol: Int, dRow: Int) -> Unit
 ) {
+    // Only allocate jiggle & drag state when actually in Edit Mode (0% GPU/CPU cost during normal scroll!)
+    val jiggleState = if (editMode) {
+        val jiggleAnim = rememberInfiniteTransition(label = "jiggle")
+        jiggleAnim.animateFloat(
+            initialValue = -2.0f,
+            targetValue = 2.0f,
+            animationSpec = infiniteRepeatable(tween(135, easing = LinearEasing), RepeatMode.Reverse),
+            label = "jiggleDeg"
+        )
+    } else null
+
     var dragX by remember(app.pkg, editMode) { mutableFloatStateOf(0f) }
     var dragY by remember(app.pkg, editMode) { mutableFloatStateOf(0f) }
     var dragging by remember(app.pkg, editMode) { mutableStateOf(false) }
 
-    val dragScale by animateFloatAsState(
-        targetValue = if (dragging) 1.16f else if (selectedForSwap) 1.07f else 1f,
-        animationSpec = spring(0.55f, Spring.StiffnessMedium),
-        label = "dragIconScale"
-    )
+    val editModifier = if (editMode) {
+        Modifier
+            .zIndex(if (dragging) 10f else 0f)
+            .graphicsLayer {
+                translationX = dragX
+                translationY = dragY
+                val sc = if (dragging) 1.14f else if (selectedForSwap) 1.06f else 1f
+                scaleX = sc
+                scaleY = sc
+                rotationZ = if (!dragging) (jiggleState?.value ?: 0f) else 0f
+            }
+            .pointerInput(app.pkg, cellWidthPx, cellHeightPx) {
+                detectDragGestures(
+                    onDragStart = { dragging = true; dragX = 0f; dragY = 0f },
+                    onDragCancel = { dragging = false; dragX = 0f; dragY = 0f },
+                    onDragEnd = {
+                        val dCol = (dragX / cellWidthPx.coerceAtLeast(1f)).roundToInt()
+                        val dRow = (dragY / cellHeightPx.coerceAtLeast(1f)).roundToInt()
+                        dragging = false
+                        dragX = 0f
+                        dragY = 0f
+                        if (dCol != 0 || dRow != 0) onDragDropDelta(dCol, dRow)
+                    },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        dragX += amount.x
+                        dragY += amount.y
+                    }
+                )
+            }
+    } else {
+        Modifier
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .zIndex(if (dragging) 10f else 0f)
-            .graphicsLayer {
-                translationX = dragX
-                translationY = dragY
-                scaleX = dragScale
-                scaleY = dragScale
-                rotationZ = if (editMode && !dragging) jiggleDeg else 0f
-            }
-            .then(
-                if (editMode) {
-                    Modifier.pointerInput(app.pkg, cellWidthPx, cellHeightPx) {
-                        detectDragGestures(
-                            onDragStart = { dragging = true; dragX = 0f; dragY = 0f },
-                            onDragCancel = { dragging = false; dragX = 0f; dragY = 0f },
-                            onDragEnd = {
-                                val dCol = (dragX / cellWidthPx.coerceAtLeast(1f)).roundToInt()
-                                val dRow = (dragY / cellHeightPx.coerceAtLeast(1f)).roundToInt()
-                                dragging = false
-                                dragX = 0f
-                                dragY = 0f
-                                if (dCol != 0 || dRow != 0) onDragDropDelta(dCol, dRow)
-                            },
-                            onDrag = { change, amount ->
-                                change.consume()
-                                dragX += amount.x
-                                dragY += amount.y
-                            }
-                        )
-                    }
-                } else {
-                    Modifier.liquidTouchRubberBand(1.15f)
-                }
-            )
+            .then(editModifier)
             .combinedClickable(onClick = onTap, onLongClick = onEnterEditMode)
     ) {
         Box(
@@ -544,7 +540,7 @@ private fun GlassSettingsAppTile(iconSize: Dp, showLabel: Boolean, fontFamily: a
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp),
-        modifier = Modifier.fillMaxWidth().liquidTouchRubberBand(1.15f).clickable { onClick() }
+        modifier = Modifier.fillMaxWidth().clickable { onClick() }
     ) {
         Box(
             modifier = Modifier.size(iconSize).clip(RoundedCornerShape(corner))
@@ -607,15 +603,15 @@ private fun AppLibraryGlassPage(
                         Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 cat.apps.getOrNull(0)?.let { app ->
-                                    Box(Modifier.liquidTouchRubberBand(1.1f).clickable { onLaunchApp(app.pkg) }) { IosAppIconView(app, appLibIconSize, lockState.useIphoneIcons) }
+                                    Box(Modifier.clickable { onLaunchApp(app.pkg) }) { IosAppIconView(app, appLibIconSize, lockState.useIphoneIcons) }
                                 } ?: Spacer(Modifier.size(appLibIconSize))
                                 cat.apps.getOrNull(1)?.let { app ->
-                                    Box(Modifier.liquidTouchRubberBand(1.1f).clickable { onLaunchApp(app.pkg) }) { IosAppIconView(app, appLibIconSize, lockState.useIphoneIcons) }
+                                    Box(Modifier.clickable { onLaunchApp(app.pkg) }) { IosAppIconView(app, appLibIconSize, lockState.useIphoneIcons) }
                                 } ?: Spacer(Modifier.size(appLibIconSize))
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 cat.apps.getOrNull(2)?.let { app ->
-                                    Box(Modifier.liquidTouchRubberBand(1.1f).clickable { onLaunchApp(app.pkg) }) { IosAppIconView(app, appLibIconSize, lockState.useIphoneIcons) }
+                                    Box(Modifier.clickable { onLaunchApp(app.pkg) }) { IosAppIconView(app, appLibIconSize, lockState.useIphoneIcons) }
                                 } ?: Spacer(Modifier.size(appLibIconSize))
                                 if (cat.apps.size > 4) {
                                     val subApps = cat.apps.drop(3).take(4)
@@ -632,7 +628,7 @@ private fun AppLibraryGlassPage(
                                     }
                                 } else {
                                     cat.apps.getOrNull(3)?.let { app ->
-                                        Box(Modifier.liquidTouchRubberBand(1.1f).clickable { onLaunchApp(app.pkg) }) { IosAppIconView(app, appLibIconSize, lockState.useIphoneIcons) }
+                                        Box(Modifier.clickable { onLaunchApp(app.pkg) }) { IosAppIconView(app, appLibIconSize, lockState.useIphoneIcons) }
                                     } ?: Spacer(Modifier.size(appLibIconSize))
                                 }
                             }
@@ -671,7 +667,7 @@ private fun AppTileItem(app: HomeAppItem, iconSize: Dp, showLabel: Boolean, useI
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp),
-        modifier = Modifier.fillMaxWidth().liquidTouchRubberBand(1.15f).clickable { onClick() }
+        modifier = Modifier.fillMaxWidth().clickable { onClick() }
     ) {
         IosAppIconView(app = app, size = iconSize, useIphoneIcons = useIphoneIcons)
         if (showLabel) {

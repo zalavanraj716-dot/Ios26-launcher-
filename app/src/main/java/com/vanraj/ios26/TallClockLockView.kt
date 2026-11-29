@@ -284,14 +284,14 @@ fun TallClockLockView(
             }
     ) {
         // LOCK SCREEN BASE + DEPTH CONTAINER (Same exact bounds = ZERO double subject & ZERO haze!)
-        Box(modifier = Modifier.fillMaxSize().blur(passcodeBlurDp.dp)) {
+        Box(modifier = Modifier.fillMaxSize().conditionalBlur(passcodeBlurDp)) {
             // LAYER 0: Solid Opaque Lock Screen Wallpaper (never leaks zoomed Home Wallpaper behind it!)
             if (lockWallpaperBitmap != null) {
                 Image(
                     bitmap = lockWallpaperBitmap,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().blur(lockState.lockBlurDp.coerceIn(0f, 60f).dp)
+                    modifier = Modifier.fillMaxSize().conditionalBlur(lockState.lockBlurDp.coerceIn(0f, 60f))
                 )
             } else {
                 Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0E131D)))

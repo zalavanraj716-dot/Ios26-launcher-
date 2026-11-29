@@ -228,7 +228,7 @@ fun Ios26LauncherRoot() {
     )
     val liveHomeIconBlurDp = (lockState.ccIconBlurDp * ccProgress).coerceIn(0f, 60f)
 
-    val systemBlurDp = if (showLock) 0f else smoothHomeBgBlur
+    val systemBlurDp = if (showLock || homeWallImage != null) 0f else smoothHomeBgBlur
     LaunchedEffect(systemBlurDp.toInt()) {
         val activity = context as? Activity ?: return@LaunchedEffect
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -272,7 +272,7 @@ fun Ios26LauncherRoot() {
                     bitmap = homeWallImage!!,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().blur(smoothHomeBgBlur.dp)
+                    modifier = Modifier.fillMaxSize().conditionalBlur(smoothHomeBgBlur)
                 )
             }
 
@@ -292,7 +292,7 @@ fun Ios26LauncherRoot() {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .blur(liveHomeIconBlurDp.dp)
+                            .conditionalBlur(liveHomeIconBlurDp)
                             .pointerInput(homeOverlayOrWidgetOpen, openDistPx) {
                                 if (homeOverlayOrWidgetOpen) return@pointerInput
                                 val topZonePx = 175.dp.toPx()
