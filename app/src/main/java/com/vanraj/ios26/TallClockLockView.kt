@@ -238,7 +238,7 @@ fun TallClockLockView(
     onUnlock: () -> Unit
 ) {
     val context = LocalContext.current
-    val density = LocalDensity.current
+    val pxDensity = LocalDensity.current.density
     val currentState by rememberUpdatedState(lockState)
     val currentUpdate by rememberUpdatedState(onUpdateLockState)
 
@@ -260,7 +260,7 @@ fun TallClockLockView(
         }
     }
 
-    val unlockThresholdPx = with(density) { 115.dp.toPx() }
+    val unlockThresholdPx = 115f * pxDensity
     val smoothOffsetY by animateFloatAsState(
         targetValue = dragOffsetY,
         animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow * lockState.animationSpeed),
@@ -364,7 +364,7 @@ fun TallClockLockView(
                     .pointerInput(Unit) {
                         detectDragGestures { change, dragAmount ->
                             change.consume()
-                            val nextTop = (currentState.clockTopOffsetDp + (dragAmount.y / density.density).toInt()).coerceIn(-10, 320)
+                            val nextTop = (currentState.clockTopOffsetDp + (dragAmount.y / pxDensity).toInt()).coerceIn(-10, 320)
                             currentUpdate(currentState.copy(clockTopOffsetDp = nextTop))
                         }
                     }
@@ -693,7 +693,7 @@ fun TallClockLockView(
     onUnlock: () -> Unit
 ) {
     val context = LocalContext.current
-    val density = LocalDensity.current
+    val pxDensity = LocalDensity.current.density
     val currentState by rememberUpdatedState(lockState)
     val currentUpdate by rememberUpdatedState(onUpdateLockState)
 
@@ -715,7 +715,7 @@ fun TallClockLockView(
         }
     }
 
-    val unlockThresholdPx = with(density) { 115.dp.toPx() }
+    val unlockThresholdPx = 115f * pxDensity
     val smoothOffsetY by animateFloatAsState(
         targetValue = dragOffsetY,
         animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow * lockState.animationSpeed),
@@ -819,7 +819,7 @@ fun TallClockLockView(
                     .pointerInput(Unit) {
                         detectDragGestures { change, dragAmount ->
                             change.consume()
-                            val nextTop = (currentState.clockTopOffsetDp + (dragAmount.y / density.density).toInt()).coerceIn(-10, 320)
+                            val nextTop = (currentState.clockTopOffsetDp + (dragAmount.y / pxDensity).toInt()).coerceIn(-10, 320)
                             currentUpdate(currentState.copy(clockTopOffsetDp = nextTop))
                         }
                     }
