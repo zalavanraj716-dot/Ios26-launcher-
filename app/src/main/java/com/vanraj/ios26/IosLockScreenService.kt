@@ -181,7 +181,9 @@ class IosLockScreenService : Service() {
                         putExtra("extra_show_lock", true)
                     }
                     if (!LockScreenBus.activityForeground) {
+                        if (!LockScreenBus.activityForeground) {
                         runCatching { context.startActivity(lockIntent) }
+                    }
                     }
                 }
                 Intent.ACTION_USER_PRESENT -> {
