@@ -1,4 +1,6 @@
 package com.vanraj.ios26
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.blur
 import kotlinx.coroutines.launch
 import androidx.compose.ui.input.pointer.pointerInput
