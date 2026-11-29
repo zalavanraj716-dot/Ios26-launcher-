@@ -709,36 +709,46 @@ fun Modifier.waterdropGlass(
 
 fun Modifier.liquidTouchRubberBand(intensity: Float = 1f): Modifier = composed {
     val scope = rememberCoroutineScope()
-    val scaleAnim = remember { Animatable(1f) }
-    val k = intensity.coerceIn(0.4f, 1.35f)
+    val scaleXAnim = remember { Animatable(1f) }
+    val scaleYAnim = remember { Animatable(1f) }
+    val shiftXAnim = remember { Animatable(0f) }
+    val shiftYAnim = remember { Animatable(0f) }
+    val k = intensity.coerceIn(0.5f, 1.5f)
 
     this
         .graphicsLayer {
-            val s = scaleAnim.value
-            if (s != 1f) {
-                scaleX = s
-                scaleY = 2f - s
+            val sx = scaleXAnim.value
+            val sy = scaleYAnim.value
+            if (sx != 1f || sy != 1f || shiftXAnim.value != 0f || shiftYAnim.value != 0f) {
+                scaleX = sx
+                scaleY = sy
+                translationX = shiftXAnim.value
+                translationY = shiftYAnim.value
             }
         }
         .pointerInput(k) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val startPos = down.position
-                val animJob = scope.launch {
-                    scaleAnim.animateTo(1f + 0.045f * k, spring(0.55f, Spring.StiffnessMedium))
-                }
+                val jx = scope.launch { scaleXAnim.animateTo(1f + 0.065f * k, spring(0.42f, Spring.StiffnessMedium)) }
+                val jy = scope.launch { scaleYAnim.animateTo(1f - 0.070f * k, spring(0.42f, Spring.StiffnessMedium)) }
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val ch = event.changes.firstOrNull { it.id == down.id }
                     if (ch == null || !ch.pressed) break
-                    if (kotlin.math.abs(ch.position.x - startPos.x) > 16f || kotlin.math.abs(ch.position.y - startPos.y) > 16f) {
-                        animJob.cancel()
+                    val dx = (ch.position.x - startPos.x).coerceIn(-48f, 48f)
+                    val dy = (ch.position.y - startPos.y).coerceIn(-48f, 48f)
+                    if (kotlin.math.abs(dy) > 36f) {
+                        jx.cancel(); jy.cancel()
                         break
                     }
+                    scope.launch { shiftXAnim.snapTo(dx * 0.16f * k) }
+                    scope.launch { shiftYAnim.snapTo(dy * 0.14f * k) }
                 }
-                scope.launch {
-                    scaleAnim.animateTo(1f, spring(0.42f, Spring.StiffnessMediumLow))
-                }
+                scope.launch { scaleXAnim.animateTo(1f, spring(0.36f, Spring.StiffnessMediumLow)) }
+                scope.launch { scaleYAnim.animateTo(1f, spring(0.36f, Spring.StiffnessMediumLow)) }
+                scope.launch { shiftXAnim.animateTo(0f, spring(0.38f, Spring.StiffnessMediumLow)) }
+                scope.launch { shiftYAnim.animateTo(0f, spring(0.38f, Spring.StiffnessMediumLow)) }
             }
         }
 }

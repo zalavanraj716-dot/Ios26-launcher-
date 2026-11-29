@@ -115,6 +115,7 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
     var torchOn by remember { mutableStateOf(false) }
     ObserveSystemTorch { torchOn = it }
     var homeOverlayOrWidgetOpen by remember { mutableStateOf(false) }
+    var todaySwipeProgress by remember { mutableFloatStateOf(0f) }
     var searchTrigger by remember { mutableIntStateOf(0) }
     var homePressTrigger by remember { mutableIntStateOf(0) }
     var lockUnlockProgress by remember { mutableFloatStateOf(0f) }
@@ -307,11 +308,14 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
     val ccProgress = ccAnim.value.coerceIn(0f, 1f)
     val ccVisible = ccProgress > 0.005f || ccOverscroll.value != 0f
 
-    val todayBlurAlpha by animateFloatAsState(
+    val modalBlurAlpha by animateFloatAsState(
         targetValue = if (!showLock && !showSettings && homeOverlayOrWidgetOpen && lockState.todayBgBlurDp > 0.5f) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMediumLow),
         label = "todayBlurAlpha"
     )
+    val todayBlurAlpha = if (!showLock && !showSettings && lockState.todayBgBlurDp > 0.5f) {
+        maxOf(todaySwipeProgress, modalBlurAlpha)
+    } else 0f
 
     // REAL Quick Center behind-icons blur (0.dp during normal Home scroll = 0% GPU cost!)
     val liveHomeIconBlurDp = if (ccProgress > 0.01f) (lockState.ccIconBlurDp * ccProgress).coerceIn(0f, 60f) else 0f
@@ -320,7 +324,7 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
     val systemBlurDp = when {
         showLock || showSettings || homeWallImage != null -> 0f
         ccProgress > 0.01f -> lockState.ccWallpaperBlurDp * ccProgress
-        homeOverlayOrWidgetOpen -> lockState.todayBgBlurDp
+        todayBlurAlpha > 0.01f -> lockState.todayBgBlurDp * todayBlurAlpha
         else -> 0f
     }.coerceIn(0f, 80f)
 
@@ -471,6 +475,7 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
                             onOpenControlCenter = { scope.launch { ccAnim.animateTo(1f, spring(0.82f, Spring.StiffnessMediumLow)) } },
                             onOpenSettings = { showSettings = true },
                             onBackdropBlurRequested = { homeOverlayOrWidgetOpen = it },
+                            onTodaySwipeBlurProgress = { todaySwipeProgress = it },
                             searchTrigger = searchTrigger,
                             homePressTrigger = homePressTrigger
                         )

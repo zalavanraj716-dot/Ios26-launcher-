@@ -117,6 +117,7 @@ fun HomeScreenView(
     onOpenControlCenter: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onBackdropBlurRequested: (Boolean) -> Unit = {},
+    onTodaySwipeBlurProgress: (Float) -> Unit = {},
     searchTrigger: Int = 0,
     homePressTrigger: Int = 0
 ) {
@@ -300,8 +301,16 @@ fun HomeScreenView(
     }
     val activeHomeFolder = remember(folders, activeFolderId) { folders.firstOrNull { it.id == activeFolderId } }
     val overlayActive = showSearch || activeHomeFolder != null || activeLibraryFolder != null || widgetModalOpen
-    LaunchedEffect(pagerState.settledPage, overlayActive) {
-        onBackdropBlurRequested(pagerState.settledPage == 0 || overlayActive)
+    LaunchedEffect(overlayActive) {
+        onBackdropBlurRequested(overlayActive)
+    }
+    LaunchedEffect(pagerState) {
+        snapshotFlow {
+            val pos = pagerState.currentPage + pagerState.currentPageOffsetFraction
+            (1f - pos).coerceIn(0f, 1f)
+        }.collect { prog ->
+            onTodaySwipeBlurProgress(prog)
+        }
     }
 
     BoxWithConstraints(

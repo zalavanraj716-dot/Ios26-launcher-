@@ -306,7 +306,7 @@ fun TallClockLockView(
             .fillMaxSize()
             .pointerInput(customizing, showPasscode) {
                 if (customizing || showPasscode) return@pointerInput
-                detectTapGestures(onDoubleTap = { customizing = true }, onLongPress = { customizing = true })
+                detectTapGestures(onLongPress = { customizing = true })
             }
             .pointerInput(customizing, showPasscode) {
                 if (customizing || showPasscode) return@pointerInput
@@ -553,6 +553,7 @@ fun TallClockLockView(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .liquidTouchRubberBand(1.20f)
                                             .waterdropGlass(
                                                 cornerRadius = 22.dp,
                                                 fillAlpha = (lockState.glassAlpha + 0.04f).coerceIn(0.14f, 0.42f),
@@ -785,7 +786,7 @@ private fun triggerLockAction(action: String, context: Context, onToggleTorch: (
 
 @Composable
 private fun LockActionCircle(icon: ImageVector, active: Boolean, glassAlpha: Float, borderAlpha: Float, onClick: () -> Unit) {
-    LiquidGlassSurface(Modifier.size(54.dp), 27.dp, glassAlpha, borderAlpha = borderAlpha, activeWhite = active, onClick = onClick) {
+    LiquidGlassSurface(Modifier.liquidTouchRubberBand(1.30f).size(54.dp), 27.dp, glassAlpha, borderAlpha = borderAlpha, activeWhite = active, onClick = onClick) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = if (active) Color(0xFF0F172A) else Color.White, modifier = Modifier.size(24.dp))
         }
