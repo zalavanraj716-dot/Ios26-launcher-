@@ -101,6 +101,8 @@ object LockNotificationStore {
 object LockScreenBus {
     val lockTrigger = mutableIntStateOf(0)
     val unlockTrigger = mutableIntStateOf(0)
+    val homeTrigger = mutableIntStateOf(0)
+    @Volatile var activityForeground = false
 
     fun armLockScreen() {
         lockTrigger.intValue++
@@ -108,6 +110,10 @@ object LockScreenBus {
 
     fun dismissLockScreen() {
         unlockTrigger.intValue++
+    }
+
+    fun goHome() {
+        homeTrigger.intValue++
     }
 }
 
@@ -174,7 +180,9 @@ class IosLockScreenService : Service() {
                         )
                         putExtra("extra_show_lock", true)
                     }
-                    runCatching { context.startActivity(lockIntent) }
+                    if (!LockScreenBus.activityForeground) {
+                        runCatching { context.startActivity(lockIntent) }
+                    }
                 }
                 Intent.ACTION_USER_PRESENT -> {
                     LockScreenBus.dismissLockScreen()

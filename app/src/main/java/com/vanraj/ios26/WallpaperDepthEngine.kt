@@ -146,7 +146,7 @@ object WallpaperStore {
         val targetW = 240
         val targetH = (src.height.toFloat() * targetW / src.width.coerceAtLeast(1)).roundToInt().coerceAtLeast(1)
         val small = Bitmap.createScaledBitmap(src, targetW, targetH, true)
-        val r = (radiusDp * 0.42f).roundToInt().coerceIn(0, 36)
+        val r = (radiusDp * 0.68f).roundToInt().coerceIn(0, 48)
         if (r <= 0) return small
         val w = small.width
         val h = small.height

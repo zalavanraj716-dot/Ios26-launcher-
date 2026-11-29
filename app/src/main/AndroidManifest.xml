@@ -36,6 +36,8 @@
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode|density"
+            android:clearTaskOnLaunch="true"
             android:showWhenLocked="true"
             android:turnScreenOn="true"
             android:exported="true"

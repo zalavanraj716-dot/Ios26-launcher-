@@ -246,7 +246,7 @@ fun LauncherSettingsScreen(
                                     }
                                 }
                                 "icons" -> {
-                                    val previewHomeSize = lockState.iconSizeDp.coerceIn(44f, 76f).dp
+                                    val previewHomeSize = lockState.iconSizeDp.coerceIn(32f, 84f).dp
                                     val previewLibSize = (lockState.appLibraryIconSizeDp * 0.62f).coerceIn(22f, 40f).dp
                                     Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -507,9 +507,11 @@ fun LauncherSettingsScreen(
                     if (activeSection == "layout") {
                         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Home Screen Icon Size: " + lockState.iconSizeDp.toInt().toString() + "dp", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
-                            Slider(lockState.iconSizeDp, { previewMode = "icons"; onUpdateLockState(lockState.copy(iconSizeDp = it.coerceIn(44f, 76f))) }, valueRange = 44f..76f)
+                            Slider(lockState.iconSizeDp, { previewMode = "icons"; onUpdateLockState(lockState.copy(iconSizeDp = it.coerceIn(32f, 84f))) }, valueRange = 32f..84f)
+                                                        Text("Folder Inside Icon Size: " + lockState.folderIconSizeDp.toInt().toString() + "dp", color = Color(0xFF64D2FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Slider(lockState.folderIconSizeDp, { previewMode = "icons"; onUpdateLockState(lockState.copy(folderIconSizeDp = it.coerceIn(32f, 82f))) }, valueRange = 32f..82f)
                             Text("App Library Icon Size: " + lockState.appLibraryIconSizeDp.toInt().toString() + "dp", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
-                            Slider(lockState.appLibraryIconSizeDp, { previewMode = "icons"; onUpdateLockState(lockState.copy(appLibraryIconSizeDp = it.coerceIn(36f, 62f))) }, valueRange = 36f..62f)
+                            Slider(lockState.appLibraryIconSizeDp, { previewMode = "icons"; onUpdateLockState(lockState.copy(appLibraryIconSizeDp = it.coerceIn(28f, 68f))) }, valueRange = 28f..68f)
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text("iPhone App Icons Style", color = Color(0xFF64D2FF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 Switch(lockState.useIphoneIcons, { previewMode = "icons"; onUpdateLockState(lockState.copy(useIphoneIcons = it)) })

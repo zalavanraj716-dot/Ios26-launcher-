@@ -1,4 +1,5 @@
 package com.vanraj.ios26
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.blur
@@ -64,6 +65,7 @@ val LocalWaterdropRefraction = compositionLocalOf { 0.85f }
 val LocalWaterdropStrength = compositionLocalOf { 1.35f }
 val LocalWidgetBlurDp = compositionLocalOf { 36f }
 
+@Immutable
 data class LockCustomState(
     val clockSizeSp: Float = 122f,
     val clockScaleX: Float = 1.0f,
@@ -111,7 +113,9 @@ data class LockCustomState(
     val passcodeEnabled: Boolean = false,
     val passcodePin: String = "1234",
     val clockBehindBlurDp: Float = 18f,
-    val appOrderCsv: String = ""
+    val appOrderCsv: String = "",
+    val folderIconSizeDp: Float = 56f,
+    val foldersData: String = ""
 )
 
 object LauncherPrefs {
@@ -166,7 +170,9 @@ object LauncherPrefs {
             passcodeEnabled = p.getBoolean("passcodeEnabled", false),
             passcodePin = p.getString("passcodePin", "1234") ?: "1234",
             clockBehindBlurDp = p.getFloat("clockBehindBlurDp", 18f),
-            appOrderCsv = p.getString("appOrderCsv", "") ?: ""
+            appOrderCsv = p.getString("appOrderCsv", "") ?: "",
+            folderIconSizeDp = p.getFloat("folderIconSizeDp", 56f),
+            foldersData = p.getString("foldersData", "") ?: ""
         )
     }
 
@@ -219,6 +225,8 @@ object LauncherPrefs {
             .putString("passcodePin", s.passcodePin)
             .putFloat("clockBehindBlurDp", s.clockBehindBlurDp)
             .putString("appOrderCsv", s.appOrderCsv)
+            .putFloat("folderIconSizeDp", s.folderIconSizeDp)
+            .putString("foldersData", s.foldersData)
             .apply()
     }
 }
