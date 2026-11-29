@@ -367,7 +367,7 @@ fun LauncherSettingsScreen(
                             Text("Watch Border Glow (Kinari Glow): " + (lockState.clockBorderGlow * 100).toInt().toString() + "%", color = Color(0xFF64D2FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Slider(lockState.clockBorderGlow, { previewMode = "lock"; onUpdateLockState(lockState.copy(clockBorderGlow = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
 
-                            Text("Watch Behind Text Blur: " + lockState.clockBehindBlurDp.toInt().toString() + "dp", color = Color(0xFFFFD60A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("Watch Text Glass Blur: " + lockState.clockBehindBlurDp.toInt().toString() + "dp", color = Color(0xFFFFD60A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Slider(lockState.clockBehindBlurDp, { previewMode = "lock"; onUpdateLockState(lockState.copy(clockBehindBlurDp = it.coerceIn(0f, 60f))) }, valueRange = 0f..60f)
 
                             Text("Watch Glass Opacity: " + (lockState.clockOpacity * 100).toInt().toString() + "%", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
@@ -394,7 +394,18 @@ fun LauncherSettingsScreen(
                                 }
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("Waterdrop Passcode Lock (PIN)", color = Color(0xFF64D2FF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                                            Box(
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF0A84FF))
+                                    .clickable {
+                                        runCatching {
+                                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                        }
+                                    }.padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("Enable Lock Screen Notifications (Suchana)", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Text("Extra In-App PIN (If Phone Lock Off)", color = Color(0xFF64D2FF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 Switch(lockState.passcodeEnabled, { onUpdateLockState(lockState.copy(passcodeEnabled = it)) })
                             }
                             if (lockState.passcodeEnabled) {

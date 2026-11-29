@@ -108,7 +108,7 @@ data class LockCustomState(
     val homeWallpaperVersion: Int = 0,
     val useIphoneIcons: Boolean = true,
     val enableRealLockScreen: Boolean = true,
-    val passcodeEnabled: Boolean = true,
+    val passcodeEnabled: Boolean = false,
     val passcodePin: String = "1234",
     val clockBehindBlurDp: Float = 18f,
     val appOrderCsv: String = ""
@@ -163,7 +163,7 @@ object LauncherPrefs {
             homeWallpaperVersion = p.getInt("homeWallpaperVersion", 0),
             useIphoneIcons = p.getBoolean("useIphoneIcons", true),
             enableRealLockScreen = p.getBoolean("enableRealLockScreen", true),
-            passcodeEnabled = p.getBoolean("passcodeEnabled", true),
+            passcodeEnabled = p.getBoolean("passcodeEnabled", false),
             passcodePin = p.getString("passcodePin", "1234") ?: "1234",
             clockBehindBlurDp = p.getFloat("clockBehindBlurDp", 18f),
             appOrderCsv = p.getString("appOrderCsv", "") ?: ""

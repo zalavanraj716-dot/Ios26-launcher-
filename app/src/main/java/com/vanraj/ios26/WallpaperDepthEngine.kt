@@ -28,6 +28,7 @@ data class BackdropBlurData(
     val lockWallpaper: ImageBitmap? = null,
     val widgetBlurred: ImageBitmap? = null,
     val ccTileBlurred: ImageBitmap? = null,
+    val lockBlurred: ImageBitmap? = null,
     val rootWidthPx: Float = 1f,
     val rootHeightPx: Float = 1f
 )

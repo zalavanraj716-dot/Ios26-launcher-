@@ -127,6 +127,7 @@ fun Ios26LauncherRoot() {
     var ccTileBlurredImage by remember { mutableStateOf<ImageBitmap?>(null) }
     var depthCutoutImage by remember { mutableStateOf<ImageBitmap?>(null) }
     var lockClockBlurredImage by remember { mutableStateOf<ImageBitmap?>(null) }
+    var homeBgBlurredImage by remember { mutableStateOf<ImageBitmap?>(null) }
 
     val updateState: (LockCustomState) -> Unit = { next ->
         lockState = next
@@ -163,6 +164,14 @@ fun Ios26LauncherRoot() {
         val src = rawHomeBmp
         widgetBlurredImage = if (src != null && lockState.widgetBlurDp > 0.5f) {
             withContext(Dispatchers.Default) { WallpaperStore.createBlurredBitmap(src, lockState.widgetBlurDp).asImageBitmap() }
+        } else null
+    }
+
+    LaunchedEffect(rawHomeBmp, lockState.todayBgBlurDp.toInt(), lockState.ccWallpaperBlurDp.toInt()) {
+        val src = rawHomeBmp
+        val r = maxOf(lockState.todayBgBlurDp, lockState.ccWallpaperBlurDp)
+        homeBgBlurredImage = if (src != null && r > 0.5f) {
+            withContext(Dispatchers.Default) { WallpaperStore.createBlurredBitmap(src, r).asImageBitmap() }
         } else null
     }
 
@@ -247,8 +256,8 @@ fun Ios26LauncherRoot() {
         }
     }
 
-    val backdropData = remember(homeWallImage, lockWallImage, widgetBlurredImage, ccTileBlurredImage, rootW, rootH) {
-        BackdropBlurData(homeWallImage, lockWallImage, widgetBlurredImage, ccTileBlurredImage, rootW, rootH)
+    val backdropData = remember(homeWallImage, lockWallImage, widgetBlurredImage, ccTileBlurredImage, lockClockBlurredImage, rootW, rootH) {
+        BackdropBlurData(homeWallImage, lockWallImage, widgetBlurredImage, ccTileBlurredImage, lockClockBlurredImage, rootW, rootH)
     }
 
     CompositionLocalProvider(
@@ -266,14 +275,23 @@ fun Ios26LauncherRoot() {
                     rootH = coords.size.height.toFloat().coerceAtLeast(1f)
                 }
         ) {
-            // Home Screen Wallpaper Layer (only visible behind Home Screen; never bleeds into Lock Screen!)
+            // Home Screen Wallpaper Layer (Pre-blurred alpha crossfade = <20% GPU instead of 99% live blur!)
             if (homeWallImage != null) {
                 Image(
                     bitmap = homeWallImage!!,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().conditionalBlur(smoothHomeBgBlur)
+                    modifier = Modifier.fillMaxSize()
                 )
+                val blurFadeAlpha = (smoothHomeBgBlur / maxOf(lockState.todayBgBlurDp, lockState.ccWallpaperBlurDp, 12f)).coerceIn(0f, 1f)
+                if (homeBgBlurredImage != null && blurFadeAlpha > 0.01f) {
+                    Image(
+                        bitmap = homeBgBlurredImage!!,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = blurFadeAlpha }
+                    )
+                }
             }
 
             Box(
@@ -292,7 +310,7 @@ fun Ios26LauncherRoot() {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .conditionalBlur(liveHomeIconBlurDp)
+                            .graphicsLayer { val s = 1f - 0.03f * ccProgress; scaleX = s; scaleY = s; alpha = 1f - 0.28f * ccProgress }
                             .pointerInput(homeOverlayOrWidgetOpen, openDistPx) {
                                 if (homeOverlayOrWidgetOpen) return@pointerInput
                                 val topZonePx = 175.dp.toPx()
