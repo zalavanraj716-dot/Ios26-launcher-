@@ -412,10 +412,10 @@ fun LauncherSettingsScreen(
                                 OutlinedTextField(
                                     value = lockState.passcodePin,
                                     onValueChange = { txt ->
-                                        val clean = txt.filter { it.isDigit() }.take(4)
+                                        val clean = txt.filter { it.isDigit() }.take(6)
                                         onUpdateLockState(lockState.copy(passcodePin = clean))
                                     },
-                                    label = { Text("4-Digit Passcode (Default 1234)", color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp) },
+                                    label = { Text("6-Digit Passcode (Default 123456)", color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp) },
                                     singleLine = true,
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedTextColor = Color.White,

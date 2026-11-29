@@ -275,7 +275,7 @@ fun TallClockLockView(
                 onUnlock()
                 afterUnlocked?.invoke()
             }
-        } else if (currentState.passcodeEnabled && currentState.passcodePin.length == 4) {
+        } else if (currentState.passcodeEnabled && currentState.passcodePin.length == 6) {
             showPasscode = true
         } else {
             onUnlock()
@@ -678,10 +678,10 @@ private fun WaterdropPasscodeScreen(
     val shakeX = remember { Animatable(0f) }
 
     fun onDigit(d: String) {
-        if (entered.length >= 4) return
+        if (entered.length >= 6) return
         val next = entered + d
         entered = next
-        if (next.length == 4) {
+        if (next.length == 6) {
             if (next == lockState.passcodePin) {
                 scope.launch { delay(100L); entered = ""; onSuccess() }
             } else {
@@ -706,8 +706,8 @@ private fun WaterdropPasscodeScreen(
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp), modifier = Modifier.padding(top = 34.dp)) {
             Icon(Icons.Rounded.Lock, null, tint = Color.White, modifier = Modifier.size(22.dp))
             Text("Enter Passcode", color = Color.White, fontSize = 20.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Medium)
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp), modifier = Modifier.graphicsLayer { translationX = shakeX.value }) {
-                repeat(4) { idx ->
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.graphicsLayer { translationX = shakeX.value }) {
+                repeat(6) { idx ->
                     val filled = idx < entered.length
                     Box(modifier = Modifier.size(14.dp).clip(CircleShape).background(if (filled) Color.White else Color.Transparent).border(1.5.dp, Color.White.copy(alpha = 0.90f), CircleShape))
                 }

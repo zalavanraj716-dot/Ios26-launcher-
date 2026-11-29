@@ -113,6 +113,7 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
     var showLock by remember { mutableStateOf(initialLocked) }
     var showSettings by remember { mutableStateOf(false) }
     var torchOn by remember { mutableStateOf(false) }
+    ObserveSystemTorch { torchOn = it }
     var homeOverlayOrWidgetOpen by remember { mutableStateOf(false) }
     var searchTrigger by remember { mutableIntStateOf(0) }
     var homePressTrigger by remember { mutableIntStateOf(0) }

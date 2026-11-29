@@ -231,10 +231,10 @@ object WallpaperStore {
         return createAutoDepthCutout(src, sensitivity)
     }
 
-    // HD Bilinear Upscaled + 2-Pass Gaussian Smoothstep AI Subject Cutout (Zero jagged pixels!)
+    // HD Bilinear + Color-Guided Joint Bilateral Edge Refinement (Razor-sharp hair & shoulder cutout!)
     private suspend fun runMlKitPersonCutout(src: Bitmap, sensitivity: Float): Bitmap? = suspendCancellableCoroutine { cont ->
         runCatching {
-            val maxSide = 1080
+            val maxSide = 1200
             val workBmp = if (max(src.width, src.height) > maxSide) {
                 val ratio = maxSide.toFloat() / max(src.width, src.height).toFloat()
                 Bitmap.createScaledBitmap(
@@ -269,7 +269,7 @@ object WallpaperStore {
                         val pixels = IntArray(w * h)
                         workBmp.getPixels(pixels, 0, w, 0, 0, w, h)
 
-                        // Step 1: Smooth Bilinear Interpolation from ML Kit mask to HD workBmp resolution
+                        // Step 1: Smooth Bilinear Upscaling from ML Kit mask to HD workBmp resolution
                         val hiMask = FloatArray(w * h)
                         val scaleX = mw.toFloat() / w.toFloat()
                         val scaleY = mh.toFloat() / h.toFloat()
@@ -292,22 +292,51 @@ object WallpaperStore {
                             }
                         }
 
-                        // Step 2: 2-Pass Separable Gaussian-Like Smoothing to remove all staircase pixels
-                        val tmpMask = FloatArray(w * h)
-                        repeat(2) {
-                            smoothFloatH(hiMask, tmpMask, w, h, 2)
-                            smoothFloatV(tmpMask, hiMask, w, h, 2)
+                        // Step 2: Color-Guided Joint Bilateral Filter along boundary pixels (locks edges to real hair/clothes!)
+                        val refined = hiMask.copyOf()
+                        val rad = 3
+                        for (y in rad until h - rad) {
+                            val row = y * w
+                            for (x in rad until w - rad) {
+                                val idx = row + x
+                                val m = hiMask[idx]
+                                if (m <= 0.03f || m >= 0.97f) continue
+                                val c = pixels[idx]
+                                val cr = (c ushr 16) and 0xFF
+                                val cg = (c ushr 8) and 0xFF
+                                val cb = c and 0xFF
+                                var sumM = 0f
+                                var sumW = 0f
+                                for (dy in -rad..rad) {
+                                    val nRow = (y + dy) * w
+                                    val dy2 = dy * dy
+                                    for (dx in -rad..rad) {
+                                        val nIdx = nRow + (x + dx)
+                                        val nc = pixels[nIdx]
+                                        val dr = ((nc ushr 16) and 0xFF) - cr
+                                        val dg = ((nc ushr 8) and 0xFF) - cg
+                                        val db = (nc and 0xFF) - cb
+                                        val colorDist2 = dr * dr + dg * dg + db * db
+                                        val wColor = 1f / (1f + colorDist2 * 0.0022f)
+                                        val wSpace = 1f / (1f + (dx * dx + dy2) * 0.35f)
+                                        val wt = wColor * wSpace
+                                        sumM += hiMask[nIdx] * wt
+                                        sumW += wt
+                                    }
+                                }
+                                if (sumW > 0f) refined[idx] = sumM / sumW
+                            }
                         }
 
-                        // Step 3: Crisp Anti-Aliased Hermite Smoothstep Alpha Ramp
-                        val centerThresh = (0.76f - sensitivity.coerceIn(0.05f, 1f) * 0.48f).coerceIn(0.24f, 0.78f)
-                        val low = (centerThresh - 0.04f).coerceIn(0.08f, 0.88f)
-                        val high = (centerThresh + 0.05f).coerceIn(low + 0.04f, 0.98f)
+                        // Step 3: Crisp Anti-Aliased Hermite Smoothstep Alpha (Zero cloudy halo!)
+                        val centerThresh = (0.76f - sensitivity.coerceIn(0.05f, 1f) * 0.44f).coerceIn(0.28f, 0.78f)
+                        val low = (centerThresh - 0.035f).coerceIn(0.08f, 0.88f)
+                        val high = (centerThresh + 0.045f).coerceIn(low + 0.04f, 0.98f)
                         val invRange = 1f / (high - low)
 
                         var fgCount = 0
                         for (i in 0 until w * h) {
-                            val t = ((hiMask[i] - low) * invRange).coerceIn(0f, 1f)
+                            val t = ((refined[i] - low) * invRange).coerceIn(0f, 1f)
                             val smooth = t * t * (3f - 2f * t)
                             val a = (smooth * 255f).roundToInt().coerceIn(0, 255)
                             if (a > 120) fgCount++

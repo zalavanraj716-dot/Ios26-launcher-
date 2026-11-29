@@ -23,6 +23,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerSnapDistance
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -298,8 +300,8 @@ fun HomeScreenView(
     }
     val activeHomeFolder = remember(folders, activeFolderId) { folders.firstOrNull { it.id == activeFolderId } }
     val overlayActive = showSearch || activeHomeFolder != null || activeLibraryFolder != null || widgetModalOpen
-    LaunchedEffect(pagerState.currentPage, overlayActive) {
-        onBackdropBlurRequested(pagerState.currentPage == 0 || overlayActive)
+    LaunchedEffect(pagerState.settledPage, overlayActive) {
+        onBackdropBlurRequested(pagerState.settledPage == 0 || overlayActive)
     }
 
     BoxWithConstraints(
@@ -358,9 +360,18 @@ fun HomeScreenView(
                 Spacer(Modifier.height(4.dp))
             }
 
+            val crispFling = PagerDefaults.flingBehavior(
+                state = pagerState,
+                pagerSnapDistance = PagerSnapDistance.atMost(1),
+                snapAnimationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = 950f
+                )
+            )
             HorizontalPager(
                 state = pagerState,
-                userScrollEnabled = true,
+                userScrollEnabled = !editMode,
+                flingBehavior = crispFling,
                 contentPadding = PaddingValues(0.dp),
                 pageSpacing = 0.dp,
                 modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()

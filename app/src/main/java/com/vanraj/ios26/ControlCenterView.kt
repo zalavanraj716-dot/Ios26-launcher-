@@ -150,6 +150,21 @@ fun ControlCenterView(
     var brightness by remember { mutableFloatStateOf(SystemBrightnessHelper.getCurrentBrightness(context)) }
     var volume by remember { mutableFloatStateOf(SystemVolumeHelper.getCurrentVolume(context)) }
 
+    val liveSys = rememberLiveSystemStates(activePolling = progress > 0.05f)
+    LaunchedEffect(liveSys) {
+        airplaneOn = liveSys.airplaneOn
+        wifiOn = liveSys.wifiOn
+        cellularOn = liveSys.mobileDataOn
+        bluetoothOn = liveSys.bluetoothOn
+        hotspotOn = liveSys.hotspotOn
+        rotationLockOn = !liveSys.autoRotateOn
+        silentOn = liveSys.silentOn
+        focusOn = liveSys.dndOn
+    }
+    LaunchedEffect(liveSys.brightness) { brightness = liveSys.brightness }
+    LaunchedEffect(liveSys.volume) { volume = liveSys.volume }
+
+
     LaunchedEffect(Unit) {
         while (true) {
             val info = RealMediaController.readState(context)
@@ -225,7 +240,7 @@ fun ControlCenterView(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             ToggleCircle(
                                 active = airplaneOn, activeColor = Color(0xFFFF9500), waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp,
-                                onClick = { airplaneOn = !airplaneOn },
+                                onClick = { SystemToggleController.toggleAirplane(context) },
                                 onLongClick = { openSettingsAction(context, Settings.ACTION_AIRPLANE_MODE_SETTINGS) }
                             ) { Canvas(modifier = Modifier.size(22.dp)) { drawAirplaneIcon(Color.White) } }
 
@@ -239,7 +254,7 @@ fun ControlCenterView(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             ToggleCircle(
                                 active = wifiOn, activeColor = Color(0xFF0A84FF), waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp,
-                                onClick = { wifiOn = !wifiOn },
+                                onClick = { SystemToggleController.toggleWifi(context) },
                                 onLongClick = { openWirelessPanel(context, true) }
                             ) { Canvas(modifier = Modifier.size(22.dp)) { drawWifiIcon(Color.White) } }
 
@@ -320,7 +335,7 @@ fun ControlCenterView(
                             GlassCircleTile(
                                 modifier = Modifier.weight(1f), active = rotationLockOn, activeTint = Color(0xFF30D158).copy(alpha = 0.55f),
                                 fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp,
-                                onClick = { rotationLockOn = !rotationLockOn; toggleAutoRotateSafe(context, rotationLockOn) },
+                                onClick = { rotationLockOn = !SystemToggleController.toggleAutoRotate(context) },
                                 onLongClick = { openSettingsAction(context, Settings.ACTION_DISPLAY_SETTINGS) }
                             ) {
                                 Canvas(modifier = Modifier.size(26.dp)) {
@@ -331,7 +346,7 @@ fun ControlCenterView(
                             GlassCircleTile(
                                 modifier = Modifier.weight(1f), active = silentOn, activeTint = Color(0xFFFF453A).copy(alpha = 0.55f),
                                 fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp,
-                                onClick = { silentOn = !silentOn; toggleSilentModeSafe(context, silentOn) },
+                                onClick = { silentOn = SystemToggleController.toggleSilent(context); toggleSilentModeSafe(context, silentOn) },
                                 onLongClick = { openSettingsAction(context, Settings.ACTION_SOUND_SETTINGS) }
                             ) { Canvas(modifier = Modifier.size(26.dp)) { drawBellIcon(Color.White) } }
                         }
@@ -340,7 +355,7 @@ fun ControlCenterView(
                             modifier = Modifier.fillMaxWidth().height(68.dp)
                                 .waterdropGlass(34.dp, fillAlpha, borderAlpha, waterdrop, if (focusOn) Color(0xFF5E5CE6).copy(alpha = 0.58f) else Color.Transparent, refraction, backdropBitmap = tileBlurBmp)
                                 .combinedClickable(
-                                    onClick = { focusOn = !focusOn },
+                                    onClick = { focusOn = SystemToggleController.toggleDnd(context) },
                                     onLongClick = { activePopup = CcPopupType.FOCUS }
                                 )
                                 .padding(horizontal = 12.dp),
@@ -475,18 +490,18 @@ fun ControlCenterView(
                         CcPopupType.CONNECTIVITY -> {
                             Text("Connectivity", color = Color.White, fontSize = 18.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold)
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                PopupCircleAction("Airplane", if (airplaneOn) "On" else "Off", airplaneOn, Color(0xFFFF9500), { airplaneOn = !airplaneOn }, { openSettingsAction(context, Settings.ACTION_AIRPLANE_MODE_SETTINGS) }) {
+                                PopupCircleAction("Airplane", if (airplaneOn) "On" else "Off", airplaneOn, Color(0xFFFF9500), { SystemToggleController.toggleAirplane(context) }, { openSettingsAction(context, Settings.ACTION_AIRPLANE_MODE_SETTINGS) }) {
                                     Canvas(Modifier.size(24.dp)) { drawAirplaneIcon(Color.White) }
                                 }
-                                PopupCircleAction("Mobile Data", if (cellularOn) "5G On" else "Off", cellularOn, Color(0xFF30D158), { cellularOn = !cellularOn }, { openSettingsAction(context, Settings.ACTION_WIRELESS_SETTINGS) }) {
+                                PopupCircleAction("Mobile Data", if (cellularOn) "5G On" else "Off", cellularOn, Color(0xFF30D158), { SystemToggleController.toggleMobileData(context) }, { openSettingsAction(context, Settings.ACTION_WIRELESS_SETTINGS) }) {
                                     Canvas(Modifier.size(20.dp)) { drawSignalBars(Color.White) }
                                 }
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                PopupCircleAction("Wi-Fi", if (wifiOn) "Connected" else "Off", wifiOn, Color(0xFF0A84FF), { wifiOn = !wifiOn }, { openWirelessPanel(context, true) }) {
+                                PopupCircleAction("Wi-Fi", if (wifiOn) "Connected" else "Off", wifiOn, Color(0xFF0A84FF), { SystemToggleController.toggleWifi(context) }, { openWirelessPanel(context, true) }) {
                                     Canvas(Modifier.size(24.dp)) { drawWifiIcon(Color.White) }
                                 }
-                                PopupCircleAction("Bluetooth", if (bluetoothOn) "On" else "Off", bluetoothOn, Color(0xFF0A84FF), { bluetoothOn = !bluetoothOn }, { openWirelessPanel(context, false) }) {
+                                PopupCircleAction("Bluetooth", if (bluetoothOn) "On" else "Off", bluetoothOn, Color(0xFF0A84FF), { SystemToggleController.toggleBluetooth(context) }, { openWirelessPanel(context, false) }) {
                                     Text("B", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
@@ -494,7 +509,7 @@ fun ControlCenterView(
                                 PopupCircleAction("AirDrop", if (airdropOn) airdropMode else "Off", airdropOn, Color(0xFF0A84FF), { airdropOn = !airdropOn }, { activePopup = CcPopupType.AIRDROP }) {
                                     Canvas(Modifier.size(22.dp)) { drawAntennaIcon(Color.White) }
                                 }
-                                PopupCircleAction("Hotspot", if (hotspotOn) "Discoverable" else "Off", hotspotOn, Color(0xFF30D158), { hotspotOn = !hotspotOn }, { openSettingsAction(context, Settings.ACTION_WIRELESS_SETTINGS) }) {
+                                PopupCircleAction("Hotspot", if (hotspotOn) "Discoverable" else "Off", hotspotOn, Color(0xFF30D158), { SystemToggleController.toggleHotspot(context) }, { openSettingsAction(context, Settings.ACTION_WIRELESS_SETTINGS) }) {
                                     Canvas(Modifier.size(22.dp)) { drawCircle(Color.White, style = Stroke(2.2.dp.toPx())) }
                                 }
                             }
@@ -578,7 +593,7 @@ fun ControlCenterView(
                             listOf("Do Not Disturb", "Personal", "Work", "Sleep").forEach { mode ->
                                 val sel = focusOn && activeFocusName == mode
                                 PopupMenuRow(mode, sel, Color(0xFF5E5CE6)) {
-                                    activeFocusName = mode; focusOn = true; activePopup = null
+                                    activeFocusName = mode; if (!focusOn) { focusOn = SystemToggleController.toggleDnd(context) }; activePopup = null
                                 }
                             }
                         }
