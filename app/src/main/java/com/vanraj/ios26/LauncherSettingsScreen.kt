@@ -80,7 +80,6 @@ fun LauncherSettingsScreen(
             .navigationBarsPadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // FIXED TOP AREA: Header + Preview Tabs + Sticky Live Preview Stage (never scrolls away!)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -88,17 +87,22 @@ fun LauncherSettingsScreen(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Compact Top Bar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("iOS 26 Glass Launcher", color = Color.White, fontSize = 18.sp, fontFamily = semiFont, fontWeight = FontWeight.Bold)
                         Text(
-                            if (hasWall) "Live Preview Pinned • Scroll below to adjust" else "Pick Wallpaper below for Real Blur & Depth",
-                            color = Color.White.copy(alpha = 0.70f),
+                            text = "iOS 26 Glass Launcher",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontFamily = semiFont,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (hasWall) "Live Preview Pinned" else "Pick Wallpaper for Blur & Depth",
+                            color = Color.White.copy(alpha = 0.72f),
                             fontSize = 11.sp,
                             fontFamily = medFont
                         )
@@ -110,11 +114,16 @@ fun LauncherSettingsScreen(
                             .clickable { onClose() }
                             .padding(horizontal = 16.dp, vertical = 7.dp)
                     ) {
-                        Text("Done", color = Color.White, fontSize = 13.sp, fontFamily = semiFont, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Done",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontFamily = semiFont,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
 
-                // Selectable Live Preview Tabs (always reachable at top)
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -125,7 +134,6 @@ fun LauncherSettingsScreen(
                     PreviewTabChip("Lock Clock", previewMode == "lock") { previewMode = "lock" }
                 }
 
-                // Pinned Live Preview Box
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -134,7 +142,6 @@ fun LauncherSettingsScreen(
                         .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(24.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Live wallpaper or fallback gradient with live background blur
                     if (backdrop.wallpaper != null) {
                         Image(
                             bitmap = backdrop.wallpaper,
@@ -149,28 +156,36 @@ fun LauncherSettingsScreen(
                                 .blur(previewBgBlurDp.dp)
                                 .background(
                                     Brush.linearGradient(
-                                        listOf(Color(0xFFFFA952), Color(0xFFE76F51), Color(0xFF2A9D8F), Color(0xFF1D3557))
+                                        listOf(
+                                            Color(0xFFFFA952),
+                                            Color(0xFFE76F51),
+                                            Color(0xFF2A9D8F),
+                                            Color(0xFF1D3557)
+                                        )
                                     )
                                 )
                         )
                     }
 
-                    // Live Wallpaper Darkness overlay
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(Color.Black.copy(alpha = lockState.wallpaperDimAlpha.coerceIn(0f, 0.65f)))
                     )
 
-                    // Active Preview Content
                     Box(modifier = Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
                         when (previewMode) {
                             "lock" -> {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    GlassDigitalClockText(timeText = "00:43", lockState = lockState, scaleMultiplier = 0.46f)
+                                    GlassDigitalClockText(
+                                        timeText = "00:43",
+                                        lockState = lockState,
+                                        scaleMultiplier = 0.46f
+                                    )
+                                    val depthLabel = if (lockState.depthEffectEnabled) "Depth ON" else "Depth OFF"
                                     Text(
-                                        text = "${lockState.clockGlassStyle.uppercase()} • Thick ${(lockState.clockThickness * 100).toInt()}\% • Depth ${if (lockState.depthEffectEnabled) "ON" else "OFF"}",
-                                        color = Color.White.copy(0.92f),
+                                        text = lockState.clockGlassStyle.uppercase() + " | " + depthLabel,
+                                        color = Color.White.copy(alpha = 0.92f),
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.align(Alignment.BottomCenter)
@@ -184,18 +199,48 @@ fun LauncherSettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    LiquidGlassSurface(Modifier.weight(1f).fillMaxHeight(), 22.dp, lockState.glassAlpha, borderAlpha = lockState.borderAlpha) {
-                                        Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Text("KOLKATA", color = Color.White.copy(0.88f), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    LiquidGlassSurface(
+                                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                                        cornerRadius = 22.dp,
+                                        glassAlpha = lockState.glassAlpha,
+                                        borderAlpha = lockState.borderAlpha
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.fillMaxSize().padding(10.dp),
+                                            verticalArrangement = Arrangement.Center,
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Text("KOLKATA", color = Color.White.copy(alpha = 0.88f), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                             Text("12:45", color = Color.White, fontSize = 34.sp, fontFamily = clockFont, fontWeight = FontWeight.Bold)
-                                            Text("Card ${lockState.widgetBlurDp.toInt()}dp • BG ${lockState.todayBgBlurDp.toInt()}dp", color = Color.White.copy(0.84f), fontSize = 9.sp)
+                                            Text(
+                                                text = "Card " + lockState.widgetBlurDp.toInt().toString() + "dp",
+                                                color = Color.White.copy(alpha = 0.84f),
+                                                fontSize = 10.sp
+                                            )
                                         }
                                     }
-                                    LiquidGlassSurface(Modifier.weight(1.1f).fillMaxHeight(), 22.dp, lockState.glassAlpha, borderAlpha = lockState.borderAlpha) {
-                                        Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                                            Text("Mehsana • 23°", color = Color.White, fontSize = 14.sp, fontFamily = semiFont, fontWeight = FontWeight.Bold)
-                                            Text("Drop ${(lockState.waterdropStrength * 100).toInt()}%", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                            Text("Rim ${(lockState.waterdropRefraction * 100).toInt()}\% • Alpha ${(lockState.glassAlpha * 100).toInt()}%", color = Color.White.copy(0.82f), fontSize = 9.sp)
+                                    LiquidGlassSurface(
+                                        modifier = Modifier.weight(1.1f).fillMaxHeight(),
+                                        cornerRadius = 22.dp,
+                                        glassAlpha = lockState.glassAlpha,
+                                        borderAlpha = lockState.borderAlpha
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.fillMaxSize().padding(12.dp),
+                                            verticalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text("Mehsana 23", color = Color.White, fontSize = 14.sp, fontFamily = semiFont, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                text = "Drop " + (lockState.waterdropStrength * 100).toInt().toString() + "%",
+                                                color = Color.White,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = "BG " + lockState.todayBgBlurDp.toInt().toString() + "dp",
+                                                color = Color.White.copy(alpha = 0.82f),
+                                                fontSize = 10.sp
+                                            )
                                         }
                                     }
                                 }
@@ -204,25 +249,65 @@ fun LauncherSettingsScreen(
                             "icons" -> {
                                 val previewHomeSize = lockState.iconSizeDp.coerceIn(44f, 76f).dp
                                 val previewLibSize = (lockState.appLibraryIconSizeDp * 0.62f).coerceIn(22f, 40f).dp
-                                Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    modifier = Modifier.fillMaxSize(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                         apps.take(2).forEach { app ->
                                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                Image(bitmap = app.icon, contentDescription = app.name, contentScale = ContentScale.Crop, modifier = Modifier.size(previewHomeSize).clip(RoundedCornerShape((previewHomeSize.value * 0.24f).dp)))
-                                                if (lockState.showAppLabels) Text(app.name, color = Color.White, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(previewHomeSize + 8.dp))
+                                                Image(
+                                                    bitmap = app.icon,
+                                                    contentDescription = app.name,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .size(previewHomeSize)
+                                                        .clip(RoundedCornerShape((previewHomeSize.value * 0.24f).dp))
+                                                )
+                                                if (lockState.showAppLabels) {
+                                                    Text(
+                                                        text = app.name,
+                                                        color = Color.White,
+                                                        fontSize = 10.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.width(previewHomeSize + 8.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        LiquidGlassSurface(Modifier.size(92.dp), 22.dp, lockState.glassAlpha, borderAlpha = lockState.borderAlpha) {
-                                            Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                                        LiquidGlassSurface(
+                                            modifier = Modifier.size(92.dp),
+                                            cornerRadius = 22.dp,
+                                            glassAlpha = lockState.glassAlpha,
+                                            borderAlpha = lockState.borderAlpha
+                                        ) {
+                                            Column(modifier = Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.SpaceBetween) {
                                                 val libIcons = apps.drop(2).take(4)
                                                 for (r in 0..1) {
-                                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                                         for (c in 0..1) {
                                                             val item = libIcons.getOrNull(r * 2 + c)
-                                                            if (item != null) Image(bitmap = item.icon, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(previewLibSize).clip(RoundedCornerShape((previewLibSize.value * 0.24f).dp)))
-                                                            else Box(Modifier.size(previewLibSize).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(0.35f)))
+                                                            if (item != null) {
+                                                                Image(
+                                                                    bitmap = item.icon,
+                                                                    contentDescription = null,
+                                                                    contentScale = ContentScale.Crop,
+                                                                    modifier = Modifier
+                                                                        .size(previewLibSize)
+                                                                        .clip(RoundedCornerShape((previewLibSize.value * 0.24f).dp))
+                                                                )
+                                                            } else {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .size(previewLibSize)
+                                                                        .clip(RoundedCornerShape(8.dp))
+                                                                        .background(Color.White.copy(alpha = 0.35f))
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -234,7 +319,6 @@ fun LauncherSettingsScreen(
                             }
 
                             else -> {
-                                // Live Quick Center preview with separate blurred Home Icons behind it!
                                 Box(modifier = Modifier.fillMaxSize()) {
                                     if (apps.isNotEmpty()) {
                                         Row(
@@ -245,39 +329,100 @@ fun LauncherSettingsScreen(
                                             horizontalArrangement = Arrangement.SpaceEvenly
                                         ) {
                                             apps.take(4).forEach { app ->
-                                                Image(bitmap = app.icon, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)))
+                                                Image(
+                                                    bitmap = app.icon,
+                                                    contentDescription = null,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.size(46.dp).clip(RoundedCornerShape(12.dp))
+                                                )
                                             }
                                         }
                                     }
-                                    Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
                                         Column(
-                                            modifier = Modifier.weight(1f).fillMaxHeight()
-                                                .waterdropGlass(24.dp, lockState.glassAlpha, lockState.borderAlpha, lockState.waterdropIntensity, backdropBitmap = previewCcTileBmp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                                .waterdropGlass(
+                                                    cornerRadius = 24.dp,
+                                                    fillAlpha = lockState.glassAlpha,
+                                                    borderAlpha = lockState.borderAlpha,
+                                                    waterdropIntensity = lockState.waterdropIntensity,
+                                                    backdropBitmap = previewCcTileBmp
+                                                ),
                                             verticalArrangement = Arrangement.SpaceEvenly,
                                             horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
                                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                Box(Modifier.size(36.dp).waterdropGlass(18.dp, 0.16f, 0.45f, lockState.waterdropIntensity, Color(0xFF0A84FF).copy(0.82f)), contentAlignment = Alignment.Center) { Text("W", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
-                                                Box(Modifier.size(36.dp).waterdropGlass(18.dp, 0.16f, 0.45f, lockState.waterdropIntensity, Color(0xFF30D158).copy(0.82f)), contentAlignment = Alignment.Center) { Text("B", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(36.dp)
+                                                        .waterdropGlass(
+                                                            cornerRadius = 18.dp,
+                                                            fillAlpha = 0.16f,
+                                                            borderAlpha = 0.45f,
+                                                            waterdropIntensity = lockState.waterdropIntensity,
+                                                            tintColor = Color(0xFF0A84FF).copy(alpha = 0.82f)
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) { Text("W", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(36.dp)
+                                                        .waterdropGlass(
+                                                            cornerRadius = 18.dp,
+                                                            fillAlpha = 0.16f,
+                                                            borderAlpha = 0.45f,
+                                                            waterdropIntensity = lockState.waterdropIntensity,
+                                                            tintColor = Color(0xFF30D158).copy(alpha = 0.82f)
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) { Text("B", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
                                             }
-                                            Text("Tile ${lockState.ccTileBlurDp.toInt()}dp • Icons ${lockState.ccIconBlurDp.toInt()}dp", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                text = "CC " + lockState.ccTileBlurDp.toInt().toString() + "dp",
+                                                color = Color.White,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
                                         }
-                                        Row(modifier = Modifier.weight(0.75f).fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(
+                                            modifier = Modifier.weight(0.75f).fillMaxHeight(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
                                             Box(
-                                                modifier = Modifier.weight(1f).fillMaxHeight()
-                                                    .waterdropGlass(22.dp, lockState.glassAlpha, lockState.borderAlpha, lockState.waterdropIntensity, backdropBitmap = previewCcTileBmp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight()
+                                                    .waterdropGlass(
+                                                        cornerRadius = 22.dp,
+                                                        fillAlpha = lockState.glassAlpha,
+                                                        borderAlpha = lockState.borderAlpha,
+                                                        waterdropIntensity = lockState.waterdropIntensity,
+                                                        backdropBitmap = previewCcTileBmp
+                                                    ),
                                                 contentAlignment = Alignment.BottomCenter
                                             ) {
-                                                Box(Modifier.fillMaxWidth().fillMaxHeight(0.62f).background(Color.White.copy(0.90f)))
-                                                Text("☀", fontSize = 16.sp, modifier = Modifier.padding(bottom = 10.dp))
+                                                Box(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.62f).background(Color.White.copy(alpha = 0.90f)))
                                             }
                                             Box(
-                                                modifier = Modifier.weight(1f).fillMaxHeight()
-                                                    .waterdropGlass(22.dp, lockState.glassAlpha, lockState.borderAlpha, lockState.waterdropIntensity, backdropBitmap = previewCcTileBmp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight()
+                                                    .waterdropGlass(
+                                                        cornerRadius = 22.dp,
+                                                        fillAlpha = lockState.glassAlpha,
+                                                        borderAlpha = lockState.borderAlpha,
+                                                        waterdropIntensity = lockState.waterdropIntensity,
+                                                        backdropBitmap = previewCcTileBmp
+                                                    ),
                                                 contentAlignment = Alignment.BottomCenter
                                             ) {
-                                                Box(Modifier.fillMaxWidth().fillMaxHeight(0.48f).background(Color.White.copy(0.90f)))
-                                                Text("🔊", fontSize = 15.sp, modifier = Modifier.padding(bottom = 10.dp))
+                                                Box(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.48f).background(Color.White.copy(alpha = 0.90f)))
                                             }
                                         }
                                     }
@@ -290,7 +435,6 @@ fun LauncherSettingsScreen(
 
             HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
 
-            // SCROLLABLE SETTINGS AREA ONLY (bottom section scrolls while top Live Preview stays pinned!)
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -299,30 +443,46 @@ fun LauncherSettingsScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // 1-Tap Wallpaper & PNG Cutout Picker
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(
-                        modifier = Modifier.weight(1.25f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF0A84FF)).clickable { wallpaperPicker.launch("image/*") }.padding(vertical = 11.dp),
+                        modifier = Modifier
+                            .weight(1.25f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF0A84FF))
+                            .clickable { wallpaperPicker.launch("image/*") }
+                            .padding(vertical = 11.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(if (hasWall) "Change Blur/Depth Wallpaper" else "Pick Wallpaper (Real Blur + Depth)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (hasWall) "Change Blur/Depth Wallpaper" else "Pick Wallpaper (Blur + Depth)",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                     Box(
-                        modifier = Modifier.weight(0.75f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF232732)).clickable { cutoutPicker.launch("image/*") }.padding(vertical = 11.dp),
+                        modifier = Modifier
+                            .weight(0.75f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF232732))
+                            .clickable { cutoutPicker.launch("image/*") }
+                            .padding(vertical = 11.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text("PNG Cutout", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
 
-                // Group 1: Lock Screen Watch & Control Center
                 SettingsCardGroup {
-                    SettingsRowItem("🔒", Color(0xFFFF453A), "Lock Screen Watch & Depth Effect", "Jadi-Patari, Glass styles & Subject Depth") {
+                    SettingsRowItem("L", Color(0xFFFF453A), "Lock Screen Watch & Depth Effect", "Jadi-Patari, Glass styles and Subject Depth") {
                         previewMode = "lock"
                         activeSection = if (activeSection == "lock") "" else "lock"
                     }
                     if (activeSection == "lock") {
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             Text("Digital Watch Glass Style", color = Color(0xFF64D2FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 clockGlassStyleOptions.forEach { (id, label) ->
@@ -331,7 +491,12 @@ fun LauncherSettingsScreen(
                                     }
                                 }
                             }
-                            Text("Watch Thickness (Patari - Jadi): ${(lockState.clockThickness * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = "Watch Thickness (Patari - Jadi): " + (lockState.clockThickness * 100).toInt().toString() + "%",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                             Slider(lockState.clockThickness, { onUpdateLockState(lockState.copy(clockThickness = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
 
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -339,95 +504,192 @@ fun LauncherSettingsScreen(
                                 Switch(lockState.depthEffectEnabled, { onUpdateLockState(lockState.copy(depthEffectEnabled = it)) })
                             }
                             if (lockState.depthEffectEnabled) {
-                                Text("Auto Depth Cutout Sensitivity: ${(lockState.depthSensitivity * 100).toInt()}%", color = Color.White.copy(0.85f), fontSize = 12.sp)
+                                Text(
+                                    text = "Auto Depth Cutout Sensitivity: " + (lockState.depthSensitivity * 100).toInt().toString() + "%",
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    fontSize = 12.sp
+                                )
                                 Slider(lockState.depthSensitivity, { onUpdateLockState(lockState.copy(depthSensitivity = it.coerceIn(0.05f, 1f))) }, valueRange = 0.05f..1f)
                                 if (WallpaperStore.hasCustomCutout(context)) {
-                                    Text("Reset Custom PNG to Auto Depth", color = Color(0xFFFF453A), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable {
-                                        WallpaperStore.clearCustomDepthCutout(context)
-                                        onUpdateLockState(lockState.copy(wallpaperVersion = lockState.wallpaperVersion + 1))
-                                    })
+                                    Text(
+                                        text = "Reset Custom PNG to Auto Depth",
+                                        color = Color(0xFFFF453A),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.clickable {
+                                            WallpaperStore.clearCustomDepthCutout(context)
+                                            onUpdateLockState(lockState.copy(wallpaperVersion = lockState.wallpaperVersion + 1))
+                                        }
+                                    )
                                 }
                             }
 
-                            Text("Watch Size (Nani - Moti): ${lockState.clockSizeSp.toInt()}sp", color = Color.White.copy(0.85f), fontSize = 12.sp)
+                            Text(
+                                text = "Watch Size (Nani - Moti): " + lockState.clockSizeSp.toInt().toString() + "sp",
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 12.sp
+                            )
                             Slider(lockState.clockSizeSp, { onUpdateLockState(lockState.copy(clockSizeSp = it.coerceIn(64f, 185f))) }, valueRange = 64f..185f)
-                            Text("Watch Height (Chapati - Lambi): ${"%.2f".format(lockState.clockScaleY)}x", color = Color.White.copy(0.85f), fontSize = 12.sp)
+                            Text(
+                                text = "Watch Height (Chapati - Lambi): " + "%.2f".format(lockState.clockScaleY) + "x",
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 12.sp
+                            )
                             Slider(lockState.clockScaleY, { onUpdateLockState(lockState.copy(clockScaleY = it.coerceIn(0.60f, 2.20f))) }, valueRange = 0.60f..2.20f)
-                            Text("Watch Width (Patari - Pahori): ${"%.2f".format(lockState.clockScaleX)}x", color = Color.White.copy(0.85f), fontSize = 12.sp)
+                            Text(
+                                text = "Watch Width (Patari - Pahori): " + "%.2f".format(lockState.clockScaleX) + "x",
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 12.sp
+                            )
                             Slider(lockState.clockScaleX, { onUpdateLockState(lockState.copy(clockScaleX = it.coerceIn(0.55f, 1.65f))) }, valueRange = 0.55f..1.65f)
                             Box(
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF0A84FF)).clickable { onClose(); onOpenLockScreen() }.padding(vertical = 10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFF0A84FF))
+                                    .clickable { onClose(); onOpenLockScreen() }
+                                    .padding(vertical = 10.dp),
                                 contentAlignment = Alignment.Center
                             ) { Text("Open Lock Screen Now", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
                         }
                     }
                     SettingsDivider()
-                    SettingsRowItem("🎛️", Color(0xFF34C759), "Control Center", "Open waterdrop Quick Center") {
+                    SettingsRowItem("C", Color(0xFF34C759), "Control Center", "Open waterdrop Quick Center") {
                         previewMode = "cc"; onClose(); onOpenControlCenter()
                     }
                 }
 
-                // Group 2: Separate Blur Controls, Strong Waterdrop, Layout, Animation, Default Launcher
                 SettingsCardGroup {
-                    SettingsRowItem("🌫️", Color(0xFF0A84FF), "Blur Effect (All Separate Controls)", "Widgets BG, Widget Cards, CC Icons & Wallpaper") {
+                    SettingsRowItem("B", Color(0xFF0A84FF), "Blur Effect (All Separate Controls)", "Widgets BG, Widget Cards, CC Icons and Wallpaper") {
                         if (previewMode != "cc" && previewMode != "lock") previewMode = "widget"
                         activeSection = if (activeSection == "blur") "" else "blur"
                     }
                     if (activeSection == "blur") {
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("1. Widget & Folder Inside Blur: ${lockState.widgetBlurDp.toInt()}dp", color = Color(0xFF64D2FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "1. Widget and Folder Inside Blur: " + lockState.widgetBlurDp.toInt().toString() + "dp",
+                                color = Color(0xFF64D2FF),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                             Slider(lockState.widgetBlurDp, { previewMode = "widget"; onUpdateLockState(lockState.copy(widgetBlurDp = it.coerceIn(0f, 80f))) }, valueRange = 0f..80f)
 
-                            Text("2. Widgets Page Background Blur: ${lockState.todayBgBlurDp.toInt()}dp", color = Color(0xFF64D2FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "2. Widgets Page Background Blur: " + lockState.todayBgBlurDp.toInt().toString() + "dp",
+                                color = Color(0xFF64D2FF),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                             Slider(lockState.todayBgBlurDp, { previewMode = "widget"; onUpdateLockState(lockState.copy(todayBgBlurDp = it.coerceIn(0f, 80f))) }, valueRange = 0f..80f)
 
-                            Text("3. Quick Center Icons/Cards Inside Blur: ${lockState.ccTileBlurDp.toInt()}dp", color = Color(0xFF30D158), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "3. Quick Center Icons/Cards Inside Blur: " + lockState.ccTileBlurDp.toInt().toString() + "dp",
+                                color = Color(0xFF30D158),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                             Slider(lockState.ccTileBlurDp, { previewMode = "cc"; onUpdateLockState(lockState.copy(ccTileBlurDp = it.coerceIn(0f, 80f))) }, valueRange = 0f..80f)
 
-                            Text("4. Quick Center Behind -> Wallpaper Blur: ${lockState.ccWallpaperBlurDp.toInt()}dp", color = Color(0xFFFFD60A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "4. Quick Center Behind Wallpaper Blur: " + lockState.ccWallpaperBlurDp.toInt().toString() + "dp",
+                                color = Color(0xFFFFD60A),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                             Slider(lockState.ccWallpaperBlurDp, { previewMode = "cc"; onUpdateLockState(lockState.copy(ccWallpaperBlurDp = it.coerceIn(0f, 80f))) }, valueRange = 0f..80f)
 
-                            Text("5. Quick Center Behind -> Home Icons Blur: ${lockState.ccIconBlurDp.toInt()}dp", color = Color(0xFFFFD60A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "5. Quick Center Behind Home Icons Blur: " + lockState.ccIconBlurDp.toInt().toString() + "dp",
+                                color = Color(0xFFFFD60A),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                             Slider(lockState.ccIconBlurDp, { previewMode = "cc"; onUpdateLockState(lockState.copy(ccIconBlurDp = it.coerceIn(0f, 60f))) }, valueRange = 0f..60f)
 
-                            Text("6. Lock Screen Wallpaper Blur: ${lockState.lockBlurDp.toInt()}dp", color = Color.White.copy(0.85f), fontSize = 12.sp)
+                            Text(
+                                text = "6. Lock Screen Wallpaper Blur: " + lockState.lockBlurDp.toInt().toString() + "dp",
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 12.sp
+                            )
                             Slider(lockState.lockBlurDp, { previewMode = "lock"; onUpdateLockState(lockState.copy(lockBlurDp = it.coerceIn(0f, 60f))) }, valueRange = 0f..60f)
 
-                            Text("Wallpaper Darkness: ${(lockState.wallpaperDimAlpha * 100).toInt()}%", color = Color.White.copy(0.85f), fontSize = 12.sp)
+                            Text(
+                                text = "Wallpaper Darkness: " + (lockState.wallpaperDimAlpha * 100).toInt().toString() + "%",
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 12.sp
+                            )
                             Slider(lockState.wallpaperDimAlpha, { onUpdateLockState(lockState.copy(wallpaperDimAlpha = it.coerceIn(0f, 0.65f))) }, valueRange = 0f..0.65f)
                         }
                     }
                     SettingsDivider()
 
-                    SettingsRowItem("💧", Color(0xFF30B0C7), "Liquid Glass (Strong Waterdrop)", "Boost droplet sheen & rim up to 220%") {
+                    SettingsRowItem("W", Color(0xFF30B0C7), "Liquid Glass (Strong Waterdrop)", "Boost droplet sheen and rim up to 220%") {
                         if (previewMode != "cc") previewMode = "widget"
                         activeSection = if (activeSection == "liquid") "" else "liquid"
                     }
                     if (activeSection == "liquid") {
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Waterdrop Strength: ${(lockState.waterdropStrength * 100).toInt()}%", color = Color(0xFF64D2FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Waterdrop Strength: " + (lockState.waterdropStrength * 100).toInt().toString() + "%",
+                                color = Color(0xFF64D2FF),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                             Slider(lockState.waterdropStrength, { onUpdateLockState(lockState.copy(waterdropStrength = it.coerceIn(0.4f, 2.2f))) }, valueRange = 0.4f..2.2f)
-                            Text("Waterdrop Intensity: ${(lockState.waterdropIntensity * 100).toInt()}%", color = Color.White.copy(0.85f), fontSize = 12.sp)
+                            Text(
+                                text = "Waterdrop Intensity: " + (lockState.waterdropIntensity * 100).toInt().toString() + "%",
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 12.sp
+                            )
                             Slider(lockState.waterdropIntensity, { onUpdateLockState(lockState.copy(waterdropIntensity = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
-                            Text("Droplet Lens Rim: ${(lockState.waterdropRefraction * 100).toInt()}%", color = Color.White.copy(0.85f), fontSize = 12.sp)
+                            Text(
+                                text = "Droplet Lens Rim: " + (lockState.waterdropRefraction * 100).toInt().toString() + "%",
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 12.sp
+                            )
                             Slider(lockState.waterdropRefraction, { onUpdateLockState(lockState.copy(waterdropRefraction = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
-                            Text("Glass Transparency: ${(lockState.glassAlpha * 100).toInt()}%", color = Color.White.copy(0.85f), fontSize = 12.sp)
+                            Text(
+                                text = "Glass Transparency: " + (lockState.glassAlpha * 100).toInt().toString() + "%",
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 12.sp
+                            )
                             Slider(lockState.glassAlpha, { onUpdateLockState(lockState.copy(glassAlpha = it.coerceIn(0.06f, 0.50f))) }, valueRange = 0.06f..0.50f)
-                            Text("Border Glow: ${(lockState.borderAlpha * 100).toInt()}%", color = Color.White.copy(0.85f), fontSize = 12.sp)
+                            Text(
+                                text = "Border Glow: " + (lockState.borderAlpha * 100).toInt().toString() + "%",
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 12.sp
+                            )
                             Slider(lockState.borderAlpha, { onUpdateLockState(lockState.copy(borderAlpha = it.coerceIn(0.15f, 0.95f))) }, valueRange = 0.15f..0.95f)
                         }
                     }
                     SettingsDivider()
 
-                    SettingsRowItem("📐", Color(0xFFFF2D55), "Layout & App Icons", "Home & App Library icon size + labels") {
+                    SettingsRowItem("I", Color(0xFFFF2D55), "Layout and App Icons", "Home and App Library icon size plus labels") {
                         previewMode = "icons"
                         activeSection = if (activeSection == "layout") "" else "layout"
                     }
                     if (activeSection == "layout") {
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Home Screen Icon Size: ${lockState.iconSizeDp.toInt()}dp", color = Color.White.copy(0.85f), fontSize = 12.sp)
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Home Screen Icon Size: " + lockState.iconSizeDp.toInt().toString() + "dp",
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 12.sp
+                            )
                             Slider(lockState.iconSizeDp, { previewMode = "icons"; onUpdateLockState(lockState.copy(iconSizeDp = it.coerceIn(44f, 76f))) }, valueRange = 44f..76f)
-                            Text("App Library Icon Size: ${lockState.appLibraryIconSizeDp.toInt()}dp", color = Color.White.copy(0.85f), fontSize = 12.sp)
+                            Text(
+                                text = "App Library Icon Size: " + lockState.appLibraryIconSizeDp.toInt().toString() + "dp",
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 12.sp
+                            )
                             Slider(lockState.appLibraryIconSizeDp, { previewMode = "icons"; onUpdateLockState(lockState.copy(appLibraryIconSizeDp = it.coerceIn(36f, 62f))) }, valueRange = 36f..62f)
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text("Show App Labels", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -437,18 +699,25 @@ fun LauncherSettingsScreen(
                     }
                     SettingsDivider()
 
-                    SettingsRowItem("✨", Color(0xFFAF52DE), "Animation Speed", "Spring zoom smoothness") {
+                    SettingsRowItem("A", Color(0xFFAF52DE), "Animation Speed", "Spring zoom smoothness") {
                         activeSection = if (activeSection == "anim") "" else "anim"
                     }
                     if (activeSection == "anim") {
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Animation Speed: ${"%.1f".format(lockState.animationSpeed)}x", color = Color.White.copy(0.85f), fontSize = 12.sp)
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Animation Speed: " + "%.1f".format(lockState.animationSpeed) + "x",
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 12.sp
+                            )
                             Slider(lockState.animationSpeed, { onUpdateLockState(lockState.copy(animationSpeed = it.coerceIn(0.6f, 1.6f))) }, valueRange = 0.6f..1.6f)
                         }
                     }
                     SettingsDivider()
 
-                    SettingsRowItem("🏠", Color(0xFFFF375F), "Make Default Launcher", "Set iOS26Launcher as Home app") {
+                    SettingsRowItem("H", Color(0xFFFF375F), "Make Default Launcher", "Set iOS26Launcher as Home app") {
                         runCatching { context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     }
                 }
@@ -461,17 +730,32 @@ fun LauncherSettingsScreen(
 @Composable
 private fun PreviewTabChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
-        modifier = Modifier.clip(CircleShape)
+        modifier = Modifier
+            .clip(CircleShape)
             .background(if (selected) Color(0xFF0A84FF) else Color(0xFF1D2028))
             .border(1.dp, if (selected) Color(0xFF64D2FF) else Color.White.copy(alpha = 0.16f), CircleShape)
-            .clickable { onClick() }.padding(horizontal = 14.dp, vertical = 7.dp),
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
-    ) { Text(label, color = Color.White, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1) }
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1
+        )
+    }
 }
 
 @Composable
 private fun SettingsCardGroup(content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xFF1A1C22))) { content() }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color(0xFF1A1C22))
+    ) { content() }
 }
 
 @Composable
@@ -480,16 +764,25 @@ private fun SettingsDivider() {
 }
 
 @Composable
-private fun SettingsRowItem(emoji: String, badgeColor: Color, title: String, subtitle: String, onClick: () -> Unit) {
+private fun SettingsRowItem(badge: String, badgeColor: Color, title: String, subtitle: String, onClick: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Box(modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(badgeColor), contentAlignment = Alignment.Center) { Text(emoji, fontSize = 16.sp) }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = Color.White.copy(alpha = 0.58f), fontSize = 11.sp)
+        Box(
+            modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(badgeColor),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(text = badge, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
-        Text("›", color = Color.White.copy(alpha = 0.45f), fontSize = 20.sp, fontWeight = FontWeight.Medium)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(text = subtitle, color = Color.White.copy(alpha = 0.58f), fontSize = 11.sp)
+        }
+        Text(text = ">", color = Color.White.copy(alpha = 0.45f), fontSize = 18.sp, fontWeight = FontWeight.Medium)
     }
 }
