@@ -62,6 +62,8 @@ data class LockCustomState(
     val clockColorArgb: Long = 0xFFFFFFFFL,
     val clockOpacity: Float = 0.72f,
     val clockGlassMode: Boolean = true,
+    val clockBorderWidth: Float = 3.2f,
+    val clockBorderGlow: Float = 0.72f,
     val depthEffectEnabled: Boolean = true,
     val depthSensitivity: Float = 0.55f,
     val depthHeightFraction: Float = 0.42f,
@@ -107,6 +109,8 @@ object LauncherPrefs {
             clockColorArgb = p.getLong("clockColorArgb", 0xFFFFFFFFL),
             clockOpacity = p.getFloat("clockOpacity", 0.72f),
             clockGlassMode = p.getBoolean("clockGlassMode", true),
+            clockBorderWidth = p.getFloat("clockBorderWidth", 3.2f),
+            clockBorderGlow = p.getFloat("clockBorderGlow", 0.72f),
             depthEffectEnabled = p.getBoolean("depthEffectEnabled", true),
             depthSensitivity = p.getFloat("depthSensitivity", 0.55f),
             depthHeightFraction = p.getFloat("depthHeightFraction", 0.42f),
@@ -149,6 +153,8 @@ object LauncherPrefs {
             .putLong("clockColorArgb", s.clockColorArgb)
             .putFloat("clockOpacity", s.clockOpacity)
             .putBoolean("clockGlassMode", s.clockGlassMode)
+            .putFloat("clockBorderWidth", s.clockBorderWidth)
+            .putFloat("clockBorderGlow", s.clockBorderGlow)
             .putBoolean("depthEffectEnabled", s.depthEffectEnabled)
             .putFloat("depthSensitivity", s.depthSensitivity)
             .putFloat("depthHeightFraction", s.depthHeightFraction)

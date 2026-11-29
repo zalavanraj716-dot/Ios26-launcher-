@@ -288,8 +288,8 @@ fun Ios26LauncherRoot() {
 
                 AnimatedVisibility(
                     visible = showLock && !showSettings,
-                    enter = slideInVertically(spring(0.88f, Spring.StiffnessMediumLow)) { -it / 5 } + fadeIn(tween(220)),
-                    exit = slideOutVertically(tween(220)) { -it / 2 } + fadeOut(tween(180))
+                    enter = fadeIn(tween(200)),
+                    exit = fadeOut(tween(150))
                 ) {
                     TallClockLockView(
                         lockState = lockState,

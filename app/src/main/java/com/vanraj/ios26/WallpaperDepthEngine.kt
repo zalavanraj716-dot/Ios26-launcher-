@@ -4,7 +4,9 @@ import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.core.graphics.drawable.toBitmap
@@ -33,8 +35,20 @@ object WallpaperStore {
     private const val WALLPAPER_FILE = "ios26_wallpaper.jpg"
     private const val CUTOUT_FILE = "ios26_depth_cutout.png"
 
+    private fun decodeOrientedBitmap(context: Context, uri: Uri): Bitmap? = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val source = ImageDecoder.createSource(context.contentResolver, uri)
+            ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.isMutableRequired = true
+            }
+        } else {
+            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+        }
+    }.getOrNull()
+
     fun savePickedWallpaper(context: Context, uri: Uri): Boolean = runCatching {
-        val raw = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: return false
+        val raw = decodeOrientedBitmap(context, uri) ?: return false
         val maxH = 1600
         val scaled = if (raw.height > maxH) {
             val w = (raw.width.toFloat() * maxH / raw.height).roundToInt().coerceAtLeast(1)
@@ -43,13 +57,15 @@ object WallpaperStore {
         FileOutputStream(File(context.filesDir, WALLPAPER_FILE)).use { out ->
             scaled.compress(Bitmap.CompressFormat.JPEG, 92, out)
         }
+        // Clear any old custom PNG cutout so fresh exact-aligned AI Depth runs on the new wallpaper
+        clearCustomDepthCutout(context)
         if (scaled !== raw) scaled.recycle()
         raw.recycle()
         true
     }.getOrDefault(false)
 
     fun saveCustomDepthCutout(context: Context, uri: Uri): Boolean = runCatching {
-        val raw = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: return false
+        val raw = decodeOrientedBitmap(context, uri) ?: return false
         val maxH = 1600
         val scaled = if (raw.height > maxH) {
             val w = (raw.width.toFloat() * maxH / raw.height).roundToInt().coerceAtLeast(1)
@@ -144,23 +160,29 @@ object WallpaperStore {
         }
     }
 
-    // Real AI Subject Cutout (ML Kit Selfie Segmentation) with automatic fallback for landscapes
     suspend fun createBestDepthCutout(src: Bitmap, sensitivity: Float): Bitmap {
         val aiCutout = runMlKitPersonCutout(src, sensitivity)
         if (aiCutout != null) return aiCutout
         return createAutoDepthCutout(src, sensitivity)
     }
 
+    // Exact-aspect-ratio ML Kit cutout (100% pixel-aligned with wallpaper, full body with no knee cutoff)
     private suspend fun runMlKitPersonCutout(src: Bitmap, sensitivity: Float): Bitmap? = suspendCancellableCoroutine { cont ->
         runCatching {
-            val maxW = 720
-            val workBmp = if (src.width > maxW) {
-                val h = (src.height.toFloat() * maxW / src.width).roundToInt().coerceAtLeast(1)
-                Bitmap.createScaledBitmap(src, maxW, h, true)
+            val maxSide = 820
+            val workBmp = if (max(src.width, src.height) > maxSide) {
+                val ratio = maxSide.toFloat() / max(src.width, src.height).toFloat()
+                Bitmap.createScaledBitmap(
+                    src,
+                    (src.width * ratio).roundToInt().coerceAtLeast(1),
+                    (src.height * ratio).roundToInt().coerceAtLeast(1),
+                    true
+                )
             } else src
 
             val options = SelfieSegmenterOptions.Builder()
                 .setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE)
+                .enableRawSizeMask()
                 .build()
             val segmenter = Segmentation.getClient(options)
             val input = InputImage.fromBitmap(workBmp, 0)
@@ -172,26 +194,49 @@ object WallpaperStore {
                         val mh = mask.height
                         val buf = mask.buffer
                         buf.rewind()
-                        val scaled = if (workBmp.width == mw && workBmp.height == mh) workBmp
-                        else Bitmap.createScaledBitmap(workBmp, mw, mh, true)
-
-                        val pixels = IntArray(mw * mh)
-                        scaled.getPixels(pixels, 0, mw, 0, 0, mw, mh)
-
-                        val minConf = (0.76f - sensitivity.coerceIn(0.05f, 1f) * 0.56f).coerceIn(0.16f, 0.76f)
-                        var fgCount = 0
+                        val maskFloats = FloatArray(mw * mh)
                         for (i in 0 until mw * mh) {
-                            val conf = if (buf.remaining() >= 4) buf.float else 0f
-                            val alpha = if (conf <= minConf) 0
-                            else (((conf - minConf) / (1f - minConf)).coerceIn(0f, 1f) * 255f).roundToInt()
-                            if (alpha > 110) fgCount++
-                            pixels[i] = (alpha shl 24) or (pixels[i] and 0x00FFFFFF)
+                            maskFloats[i] = if (buf.remaining() >= 4) buf.float else 0f
                         }
-                        if (scaled !== workBmp) scaled.recycle()
 
-                        if (fgCount > (mw * mh * 0.015f)) {
-                            Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888).apply {
-                                setPixels(pixels, 0, mw, 0, 0, mw, mh)
+                        val w = workBmp.width
+                        val h = workBmp.height
+                        val pixels = IntArray(w * h)
+                        workBmp.getPixels(pixels, 0, w, 0, 0, w, h)
+                        val alphas = IntArray(w * h)
+
+                        val minConf = (0.78f - sensitivity.coerceIn(0.05f, 1f) * 0.58f).coerceIn(0.14f, 0.78f)
+                        var fgCount = 0
+                        for (y in 0 until h) {
+                            val my = (y * mh / h).coerceIn(0, mh - 1)
+                            val row = y * w
+                            val mRow = my * mw
+                            for (x in 0 until w) {
+                                val mx = (x * mw / w).coerceIn(0, mw - 1)
+                                val conf = maskFloats[mRow + mx]
+                                val a = if (conf <= minConf) 0
+                                else (((conf - minConf) / (1f - minConf)).coerceIn(0f, 1f) * 255f).roundToInt()
+                                alphas[row + x] = a
+                                if (a > 110) fgCount++
+                            }
+                        }
+
+                        if (fgCount > (w * h * 0.015f)) {
+                            // Soft anti-aliased edge smoothing around hair & shoulders
+                            for (y in 1 until h - 1) {
+                                val row = y * w
+                                for (x in 1 until w - 1) {
+                                    val idx = row + x
+                                    val smoothA = (alphas[idx] * 2 + alphas[idx - 1] + alphas[idx + 1] + alphas[idx - w] + alphas[idx + w]) / 6
+                                    pixels[idx] = (smoothA.coerceIn(0, 255) shl 24) or (pixels[idx] and 0x00FFFFFF)
+                                }
+                            }
+                            for (x in 0 until w) {
+                                pixels[x] = pixels[x] and 0x00FFFFFF
+                                pixels[(h - 1) * w + x] = (alphas[(h - 1) * w + x] shl 24) or (pixels[(h - 1) * w + x] and 0x00FFFFFF)
+                            }
+                            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+                                setPixels(pixels, 0, w, 0, 0, w, h)
                             }
                         } else null
                     }.getOrNull()
@@ -219,7 +264,7 @@ object WallpaperStore {
         val sens = sensitivity.coerceIn(0.05f, 1f)
         val borderThresh = (48 + sens * 185).roundToInt()
         val neighborThresh = (16 + sens * 38).roundToInt()
-        val maxBgY = (h * (0.48f + sens * 0.22f)).roundToInt().coerceIn(1, h - 1)
+        val maxBgY = (h * (0.50f + sens * 0.25f)).roundToInt().coerceIn(1, h - 1)
         val samples = ArrayList<Int>(48)
         for (x in 0 until w step max(1, w / 16)) samples.add(pixels[x])
         for (y in 0 until maxBgY step max(1, maxBgY / 12)) {
@@ -246,7 +291,7 @@ object WallpaperStore {
                 if (matchesBorder(nColor) || colorDist(curColor, nColor) <= neighborThresh) { isBg[nIdx] = true; queue[tail++] = nIdx }
             }
         }
-        val alphaMap = IntArray(w * h) { i -> if (isBg[i] || (i / w) > (h * 0.72f).roundToInt()) 0 else 255 }
+        val alphaMap = IntArray(w * h) { i -> if (isBg[i]) 0 else 255 }
         for (y in 1 until h - 1) {
             val row = y * w
             for (x in 1 until w - 1) {
