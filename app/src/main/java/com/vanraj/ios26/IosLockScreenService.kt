@@ -14,8 +14,14 @@ import androidx.compose.runtime.mutableIntStateOf
 
 object LockScreenBus {
     val lockTrigger = mutableIntStateOf(0)
+    val unlockTrigger = mutableIntStateOf(0)
+
     fun armLockScreen() {
         lockTrigger.intValue++
+    }
+
+    fun dismissLockScreen() {
+        unlockTrigger.intValue++
     }
 }
 
@@ -43,20 +49,26 @@ class IosLockScreenService : Service() {
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent?) {
             val action = intent?.action ?: return
-            if (action == Intent.ACTION_SCREEN_OFF || action == Intent.ACTION_SCREEN_ON) {
-                val prefs = LauncherPrefs.load(context)
-                if (!prefs.enableRealLockScreen) return
-                LockScreenBus.armLockScreen()
-                val lockIntent = Intent(context, MainActivity::class.java).apply {
-                    addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                            Intent.FLAG_ACTIVITY_NO_ANIMATION
-                    )
-                    putExtra("extra_show_lock", true)
+            when (action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    val prefs = LauncherPrefs.load(context)
+                    if (!prefs.enableRealLockScreen) return
+                    LockScreenBus.armLockScreen()
+                    val lockIntent = Intent(context, MainActivity::class.java).apply {
+                        addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                                Intent.FLAG_ACTIVITY_NO_ANIMATION
+                        )
+                        putExtra("extra_show_lock", true)
+                    }
+                    runCatching { context.startActivity(lockIntent) }
                 }
-                runCatching { context.startActivity(lockIntent) }
+                // Fires the exact moment Fingerprint / Face / System Unlock succeeds!
+                Intent.ACTION_USER_PRESENT -> {
+                    LockScreenBus.dismissLockScreen()
+                }
             }
         }
     }
@@ -66,7 +78,7 @@ class IosLockScreenService : Service() {
         startForegroundSafe()
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
-            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
         }
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -88,7 +100,7 @@ class IosLockScreenService : Service() {
         val notif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle("iOS 26 Lock Screen Active")
-                .setContentText("Shows iOS 26 Lock Screen on screen wake")
+                .setContentText("Syncs Lock Screen with Power Button & Fingerprint")
                 .setSmallIcon(android.R.drawable.ic_lock_lock)
                 .setOngoing(true)
                 .build()
@@ -102,7 +114,6 @@ class IosLockScreenService : Service() {
         }
         runCatching {
             if (Build.VERSION.SDK_INT >= 34) {
-                // 0x40000000 == ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
                 startForeground(NOTIF_ID, notif, 1073741824)
             } else {
                 startForeground(NOTIF_ID, notif)

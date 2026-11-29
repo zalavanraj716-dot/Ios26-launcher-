@@ -1,4 +1,14 @@
 package com.vanraj.ios26
+import kotlinx.coroutines.launch
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.composed
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.Animatable
 
 import android.app.Activity
 import android.content.Context
@@ -96,7 +106,9 @@ data class LockCustomState(
     val useIphoneIcons: Boolean = true,
     val enableRealLockScreen: Boolean = true,
     val passcodeEnabled: Boolean = true,
-    val passcodePin: String = "1234"
+    val passcodePin: String = "1234",
+    val clockBehindBlurDp: Float = 18f,
+    val appOrderCsv: String = ""
 )
 
 object LauncherPrefs {
@@ -149,7 +161,9 @@ object LauncherPrefs {
             useIphoneIcons = p.getBoolean("useIphoneIcons", true),
             enableRealLockScreen = p.getBoolean("enableRealLockScreen", true),
             passcodeEnabled = p.getBoolean("passcodeEnabled", true),
-            passcodePin = p.getString("passcodePin", "1234") ?: "1234"
+            passcodePin = p.getString("passcodePin", "1234") ?: "1234",
+            clockBehindBlurDp = p.getFloat("clockBehindBlurDp", 18f),
+            appOrderCsv = p.getString("appOrderCsv", "") ?: ""
         )
     }
 
@@ -200,6 +214,8 @@ object LauncherPrefs {
             .putBoolean("enableRealLockScreen", s.enableRealLockScreen)
             .putBoolean("passcodeEnabled", s.passcodeEnabled)
             .putString("passcodePin", s.passcodePin)
+            .putFloat("clockBehindBlurDp", s.clockBehindBlurDp)
+            .putString("appOrderCsv", s.appOrderCsv)
             .apply()
     }
 }
@@ -337,7 +353,8 @@ fun Modifier.realWaterdropBackdrop(
 }
 
 @Composable
-fun Modifier.waterdropGlass(
+fun Modifier.liquidTouchRubberBand()
+            .waterdropGlass(
     cornerRadius: Dp,
     fillAlpha: Float,
     borderAlpha: Float,
@@ -667,4 +684,51 @@ fun LiquidGlassSurface(
         }
         content()
     }
+}
+
+
+fun Modifier.liquidTouchRubberBand(intensity: Float = 1f): Modifier = composed {
+    val scope = rememberCoroutineScope()
+    val scaleXAnim = remember { Animatable(1f) }
+    val scaleYAnim = remember { Animatable(1f) }
+    val shiftXAnim = remember { Animatable(0f) }
+    val shiftYAnim = remember { Animatable(0f) }
+    val k = intensity.coerceIn(0.4f, 1.8f)
+
+    this
+        .graphicsLayer {
+            scaleX = scaleXAnim.value
+            scaleY = scaleYAnim.value
+            translationX = shiftXAnim.value
+            translationY = shiftYAnim.value
+        }
+        .pointerInput(k) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val startPos = down.position
+                scope.launch {
+                    scaleXAnim.animateTo(1f + 0.055f * k, spring(0.45f, Spring.StiffnessMedium))
+                }
+                scope.launch {
+                    scaleYAnim.animateTo(1f - 0.060f * k, spring(0.45f, Spring.StiffnessMedium))
+                }
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val ch = event.changes.firstOrNull { it.id == down.id }
+                    if (ch == null || !ch.pressed) break
+                    val dx = (ch.position.x - startPos.x).coerceIn(-60f, 60f)
+                    val dy = (ch.position.y - startPos.y).coerceIn(-60f, 60f)
+                    val sx = 1f + (0.045f + kotlin.math.abs(dx) * 0.0009f - kotlin.math.abs(dy) * 0.0004f) * k
+                    val sy = 1f + (-0.050f + kotlin.math.abs(dy) * 0.0009f - kotlin.math.abs(dx) * 0.0004f) * k
+                    scope.launch { scaleXAnim.snapTo(sx.coerceIn(0.88f, 1.14f)) }
+                    scope.launch { scaleYAnim.snapTo(sy.coerceIn(0.88f, 1.14f)) }
+                    scope.launch { shiftXAnim.snapTo(dx * 0.14f * k) }
+                    scope.launch { shiftYAnim.snapTo(dy * 0.14f * k) }
+                }
+                scope.launch { scaleXAnim.animateTo(1f, spring(0.38f, Spring.StiffnessMediumLow)) }
+                scope.launch { scaleYAnim.animateTo(1f, spring(0.38f, Spring.StiffnessMediumLow)) }
+                scope.launch { shiftXAnim.animateTo(0f, spring(0.42f, Spring.StiffnessMediumLow)) }
+                scope.launch { shiftYAnim.animateTo(0f, spring(0.42f, Spring.StiffnessMediumLow)) }
+            }
+        }
 }

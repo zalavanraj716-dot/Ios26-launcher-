@@ -1,5 +1,10 @@
 package com.vanraj.ios26
 
+import android.content.Context
+import android.graphics.BitmapFactory
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -31,6 +36,62 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sin
+
+
+object ExtractedIosIconCache {
+    private val cache = HashMap<String, ImageBitmap?>()
+
+    fun loadAssetIcon(context: Context, key: String): ImageBitmap? {
+        if (cache.containsKey(key)) return cache[key]
+        val bmp = runCatching {
+            context.assets.open("ios_icons/$key.png").use { stream ->
+                BitmapFactory.decodeStream(stream)?.asImageBitmap()
+            }
+        }.getOrNull()
+        cache[key] = bmp
+        return bmp
+    }
+
+    fun loadGlassAppIcon(context: Context): ImageBitmap? {
+        val k = "__glass_app_icon__"
+        if (cache.containsKey(k)) return cache[k]
+        val bmp = runCatching {
+            context.assets.open("glass_app_icon.png").use { stream ->
+                BitmapFactory.decodeStream(stream)?.asImageBitmap()
+            }
+        }.getOrNull()
+        cache[k] = bmp
+        return bmp
+    }
+
+    fun assetKeyForApp(app: HomeAppItem): String? {
+        val s = "${app.name.lowercase()} ${app.pkg.lowercase()}"
+        return when {
+            listOf("dialer", "incallui", "telecom").any { s.contains(it) } || app.name.equals("Phone", true) -> "phone"
+            listOf("messaging", "mms", "sms").any { s.contains(it) } || app.name.equals("Messages", true) -> "messages"
+            listOf("camera", "opencamera").any { s.contains(it) } && !s.contains("scanner") -> "camera"
+            listOf("gallery", "photos", "album").any { s.contains(it) } -> "photos"
+            listOf("chrome", "sbrowser", "browser", "firefox", "opera", "brave").any { s.contains(it) } -> "safari"
+            listOf("deskclock", "clockapp").any { s.contains(it) } || app.name.equals("Clock", true) -> "clock"
+            listOf("calendar").any { s.contains(it) } -> "calendar"
+            s.contains("com.android.settings") || app.name.equals("Settings", true) -> "settings"
+            listOf("calculator", "popupcalculator").any { s.contains(it) } -> "calculator"
+            listOf("notes", "keep", "samsungnotes").any { s.contains(it) } -> "notes"
+            listOf("myfiles", "documentsui", "filemanager").any { s.contains(it) } || app.name.equals("Files", true) -> "files"
+            listOf("gmail", "email", "mail").any { s.contains(it) } && !s.contains("voicemail") -> "mail"
+            listOf("music", "spotify", "ytmusic").any { s.contains(it) } -> "music"
+            listOf("weather").any { s.contains(it) } -> "weather"
+            listOf("maps", "gmm").any { s.contains(it) } -> "maps"
+            listOf("vending", "galaxyapps", "play store").any { s.contains(it) } -> "store"
+            listOf("contacts").any { s.contains(it) } -> "contacts"
+            listOf("voicenote", "recorder").any { s.contains(it) } -> "recorder"
+            s.contains("whatsapp") -> "whatsapp"
+            s.contains("instagram") -> "instagram"
+            s.contains("youtube") -> "youtube"
+            else -> null
+        }
+    }
+}
 
 private enum class IosMappedIcon {
     PHONE, MESSAGES, CAMERA, PHOTOS, SAFARI, CLOCK, CALENDAR, SETTINGS,
@@ -69,9 +130,14 @@ fun IosAppIconView(
     useIphoneIcons: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val iconDp = size
     val corner = (iconDp.value * 0.24f).dp
     val shape = RoundedCornerShape(corner)
+    val extractedApkIcon = remember(app.pkg, app.name, useIphoneIcons) {
+        if (!useIphoneIcons) null
+        else ExtractedIosIconCache.assetKeyForApp(app)?.let { ExtractedIosIconCache.loadAssetIcon(context, it) }
+    }
     val mapped = remember(app.pkg, app.name, useIphoneIcons) {
         if (useIphoneIcons) detectIosIcon(app) else IosMappedIcon.NONE
     }
@@ -83,7 +149,14 @@ fun IosAppIconView(
             .border(0.6.dp, Color.White.copy(alpha = 0.28f), shape),
         contentAlignment = Alignment.Center
     ) {
-        if (mapped == IosMappedIcon.NONE) {
+        if (extractedApkIcon != null) {
+            Image(
+                bitmap = extractedApkIcon,
+                contentDescription = app.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (mapped == IosMappedIcon.NONE) {
             Image(
                 bitmap = app.icon,
                 contentDescription = app.name,

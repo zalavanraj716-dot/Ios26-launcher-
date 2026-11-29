@@ -367,6 +367,9 @@ fun LauncherSettingsScreen(
                             Text("Watch Border Glow (Kinari Glow): " + (lockState.clockBorderGlow * 100).toInt().toString() + "%", color = Color(0xFF64D2FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Slider(lockState.clockBorderGlow, { previewMode = "lock"; onUpdateLockState(lockState.copy(clockBorderGlow = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
 
+                            Text("Watch Behind Text Blur: " + lockState.clockBehindBlurDp.toInt().toString() + "dp", color = Color(0xFFFFD60A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Slider(lockState.clockBehindBlurDp, { previewMode = "lock"; onUpdateLockState(lockState.copy(clockBehindBlurDp = it.coerceIn(0f, 60f))) }, valueRange = 0f..60f)
+
                             Text("Watch Glass Opacity: " + (lockState.clockOpacity * 100).toInt().toString() + "%", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
                             Slider(lockState.clockOpacity, { previewMode = "lock"; onUpdateLockState(lockState.copy(clockOpacity = it.coerceIn(0.08f, 1f))) }, valueRange = 0.08f..1f)
 

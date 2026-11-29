@@ -1,4 +1,7 @@
 package com.vanraj.ios26
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
 
 import android.content.Intent
 import android.net.Uri
@@ -185,6 +188,7 @@ fun GlassDigitalClockText(
 fun TallClockLockView(
     lockState: LockCustomState,
     lockWallpaperBitmap: ImageBitmap?,
+    lockClockBlurredBitmap: ImageBitmap? = null,
     depthSubjectBitmap: ImageBitmap?,
     onUpdateLockState: (LockCustomState) -> Unit,
     onRequestPickWallpaper: (WallpaperTarget) -> Unit = {},
@@ -293,7 +297,39 @@ fun TallClockLockView(
                 Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0E131D)))
             }
 
-            // LAYER 1: Date + Digital Watch (BEHIND stationary subject cutout; glides UP on swipe!)
+            // LAYER 0.5: Adjustable Background Blur specifically behind Digital Watch text (100% pixel-aligned!)
+            if (lockState.clockBehindBlurDp > 0.5f && lockClockBlurredBitmap != null) {
+                val centerYFrac = ((clockTopDp + visualClockHeightDp.value * 0.58f) / 820f).coerceIn(0.12f, 0.72f)
+                Image(
+                    bitmap = lockClockBlurredBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            compositingStrategy = CompositingStrategy.Offscreen
+                            alpha = topElementsAlpha
+                        }
+                        .drawWithContent {
+                            drawContent()
+                            val rx = (size.width * 0.52f * lockState.clockScaleX.coerceIn(0.65f, 1.55f))
+                                .coerceAtLeast(size.height * 0.20f * lockState.clockScaleY.coerceIn(0.65f, 1.90f))
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    0.0f to Color.Black,
+                                    0.55f to Color.Black.copy(alpha = 0.88f),
+                                    0.82f to Color.Black.copy(alpha = 0.32f),
+                                    1.0f to Color.Transparent,
+                                    center = Offset(size.width * 0.5f, size.height * centerYFrac + smoothOffsetY * 0.9f),
+                                    radius = rx
+                                ),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
+                )
+            }
+
+                        // LAYER 1: Date + Digital Watch (BEHIND stationary subject cutout; glides UP on swipe!)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -430,6 +466,8 @@ fun TallClockLockView(
                                 Slider(lockState.clockBorderWidth, { onUpdateLockState(lockState.copy(clockBorderWidth = it.coerceIn(0f, 4.5f))) }, valueRange = 0f..4.5f)
                                 Text("Border Glow: ${(lockState.clockBorderGlow * 100).toInt()}%", color = Color(0xFF64D2FF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 Slider(lockState.clockBorderGlow, { onUpdateLockState(lockState.copy(clockBorderGlow = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
+                                Text("Watch Behind Blur: ${lockState.clockBehindBlurDp.toInt()}dp", color = Color(0xFFFFD60A), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Slider(lockState.clockBehindBlurDp, { onUpdateLockState(lockState.copy(clockBehindBlurDp = it.coerceIn(0f, 60f))) }, valueRange = 0f..60f)
                                 Text("Glass Opacity: ${(lockState.clockOpacity * 100).toInt()}%", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 Slider(lockState.clockOpacity, { onUpdateLockState(lockState.copy(clockOpacity = it.coerceIn(0.08f, 1f))) }, valueRange = 0.08f..1f)
                             }
@@ -711,6 +749,7 @@ private fun WaterdropPasscodeKey(
     Box(
         modifier = Modifier
             .size(78.dp)
+            .liquidTouchRubberBand(1.25f)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .waterdropGlass(
                 cornerRadius = 39.dp,

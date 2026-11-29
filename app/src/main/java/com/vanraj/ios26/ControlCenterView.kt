@@ -213,6 +213,7 @@ fun ControlCenterView(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Column(
                         modifier = Modifier.weight(1f).aspectRatio(1f)
+                            .liquidTouchRubberBand(1.05f)
                             .waterdropGlass(28.dp, fillAlpha, borderAlpha, waterdrop, refraction = refraction, backdropBitmap = tileBlurBmp)
                             .combinedClickable(
                                 onClick = { activePopup = CcPopupType.CONNECTIVITY },
@@ -271,6 +272,7 @@ fun ControlCenterView(
 
                     Column(
                         modifier = Modifier.weight(1f).aspectRatio(1f)
+                            .liquidTouchRubberBand(1.05f)
                             .waterdropGlass(28.dp, fillAlpha, borderAlpha, waterdrop, refraction = refraction, backdropBitmap = tileBlurBmp)
                             .combinedClickable(
                                 onClick = { activePopup = CcPopupType.MUSIC },
@@ -725,6 +727,7 @@ private fun GlassCircleTile(modifier: Modifier = Modifier, active: Boolean = fal
     val scale by animateFloatAsState(if (active) 1.06f else 1f, spring(0.48f, Spring.StiffnessMedium), label = "tileBounce")
     Box(
         modifier = modifier.aspectRatio(1f).graphicsLayer { scaleX = scale; scaleY = scale }
+            .liquidTouchRubberBand(1.15f)
             .waterdropGlass(100.dp, fillAlpha, borderAlpha, waterdrop, if (active) activeTint else Color.Transparent, refraction, backdropBitmap = blurBmp)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center
@@ -742,6 +745,7 @@ private fun ToggleCircle(active: Boolean, activeColor: Color, waterdrop: Float, 
     val scale by animateFloatAsState(if (active) 1.07f else 1f, spring(0.48f, Spring.StiffnessMedium), label = "toggleBounce")
     Box(
         modifier = Modifier.size(56.dp).graphicsLayer { scaleX = scale; scaleY = scale }
+            .liquidTouchRubberBand(1.15f)
             .waterdropGlass(28.dp, 0.16f, 0.42f, waterdrop, if (active) activeColor.copy(alpha = 0.82f) else Color.Transparent, refraction, backdropBitmap = blurBmp)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center

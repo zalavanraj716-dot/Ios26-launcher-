@@ -106,6 +106,13 @@ fun Ios26LauncherRoot() {
         }
     }
 
+    val unlockBusTick = LockScreenBus.unlockTrigger.intValue
+    LaunchedEffect(unlockBusTick) {
+        if (unlockBusTick > 0) {
+            showLock = false
+        }
+    }
+
     var pendingPickTarget by remember { mutableStateOf(WallpaperTarget.LOCK) }
     var cropPreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
@@ -119,6 +126,7 @@ fun Ios26LauncherRoot() {
     var widgetBlurredImage by remember { mutableStateOf<ImageBitmap?>(null) }
     var ccTileBlurredImage by remember { mutableStateOf<ImageBitmap?>(null) }
     var depthCutoutImage by remember { mutableStateOf<ImageBitmap?>(null) }
+    var lockClockBlurredImage by remember { mutableStateOf<ImageBitmap?>(null) }
 
     val updateState: (LockCustomState) -> Unit = { next ->
         lockState = next
@@ -162,6 +170,13 @@ fun Ios26LauncherRoot() {
         val src = rawHomeBmp
         ccTileBlurredImage = if (src != null && lockState.ccTileBlurDp > 0.5f) {
             withContext(Dispatchers.Default) { WallpaperStore.createBlurredBitmap(src, lockState.ccTileBlurDp).asImageBitmap() }
+        } else null
+    }
+
+    LaunchedEffect(rawLockBmp, lockState.clockBehindBlurDp.toInt()) {
+        val src = rawLockBmp
+        lockClockBlurredImage = if (src != null && lockState.clockBehindBlurDp > 0.5f) {
+            withContext(Dispatchers.Default) { WallpaperStore.createBlurredBitmap(src, lockState.clockBehindBlurDp).asImageBitmap() }
         } else null
     }
 
@@ -353,6 +368,7 @@ fun Ios26LauncherRoot() {
                     TallClockLockView(
                         lockState = lockState,
                         lockWallpaperBitmap = lockWallImage ?: homeWallImage,
+                        lockClockBlurredBitmap = lockClockBlurredImage,
                         depthSubjectBitmap = depthCutoutImage,
                         onUpdateLockState = updateState,
                         onRequestPickWallpaper = requestPickWallpaper,
