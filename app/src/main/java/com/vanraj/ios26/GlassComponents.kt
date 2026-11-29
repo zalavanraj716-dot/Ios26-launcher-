@@ -474,8 +474,6 @@ fun rememberIosClockFontForThickness(thickness: Float): FontFamily {
 }
 
 @Composable
-
-@Composable
 fun rememberIosClockFontByStyle(fontIndex: Int, thickness: Float): FontFamily {
     val context = LocalContext.current
     val assetFile = when (fontIndex) {
