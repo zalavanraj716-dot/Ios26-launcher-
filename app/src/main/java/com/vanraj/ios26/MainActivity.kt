@@ -57,8 +57,27 @@ data class HomeAppItem(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            )
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
         window.setBackgroundDrawableResource(android.R.color.transparent)
+
+        val prefs = LauncherPrefs.load(this)
+        if (prefs.enableRealLockScreen) {
+            IosLockScreenService.start(this)
+        }
+        if (intent?.getBooleanExtra("extra_show_lock", false) == true) {
+            LockScreenBus.armLockScreen()
+        }
+
         enableEdgeToEdge()
         setContent { Ios26LauncherRoot() }
     }
@@ -78,6 +97,14 @@ fun Ios26LauncherRoot() {
     var searchTrigger by remember { mutableIntStateOf(0) }
     var lockUnlockProgress by remember { mutableFloatStateOf(0f) }
     var lockState by remember { mutableStateOf(LauncherPrefs.load(context)) }
+
+    val lockBusTick = LockScreenBus.lockTrigger.intValue
+    LaunchedEffect(lockBusTick) {
+        if (lockBusTick > 0) {
+            showSettings = false
+            showLock = true
+        }
+    }
 
     var pendingPickTarget by remember { mutableStateOf(WallpaperTarget.LOCK) }
     var cropPreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -112,21 +139,18 @@ fun Ios26LauncherRoot() {
         globalWallpaperPicker.launch("image/*")
     }
 
-    // Load dedicated Lock Screen Wallpaper
     LaunchedEffect(lockState.lockWallpaperVersion, lockState.wallpaperVersion) {
         val loaded = withContext(Dispatchers.IO) { WallpaperStore.loadLockWallpaperBitmap(context) }
         rawLockBmp = loaded
         lockWallImage = loaded?.asImageBitmap()
     }
 
-    // Load dedicated Home Screen Wallpaper
     LaunchedEffect(lockState.homeWallpaperVersion, lockState.wallpaperVersion) {
         val loaded = withContext(Dispatchers.IO) { WallpaperStore.loadHomeWallpaperBitmap(context) }
         rawHomeBmp = loaded
         homeWallImage = loaded?.asImageBitmap()
     }
 
-    // Widget Blur uses Home Screen Wallpaper
     LaunchedEffect(rawHomeBmp, lockState.widgetBlurDp.toInt()) {
         val src = rawHomeBmp
         widgetBlurredImage = if (src != null && lockState.widgetBlurDp > 0.5f) {
@@ -134,7 +158,6 @@ fun Ios26LauncherRoot() {
         } else null
     }
 
-    // Quick Center Tile Blur uses Home Screen Wallpaper
     LaunchedEffect(rawHomeBmp, lockState.ccTileBlurDp.toInt()) {
         val src = rawHomeBmp
         ccTileBlurredImage = if (src != null && lockState.ccTileBlurDp > 0.5f) {
@@ -142,7 +165,6 @@ fun Ios26LauncherRoot() {
         } else null
     }
 
-    // HD Bilinear AI Subject Depth Cutout runs on dedicated Lock Screen Wallpaper
     LaunchedEffect(rawLockBmp, lockState.lockWallpaperVersion, lockState.depthEffectEnabled, (lockState.depthSensitivity * 20).toInt()) {
         if (!lockState.depthEffectEnabled) {
             depthCutoutImage = null
@@ -177,20 +199,8 @@ fun Ios26LauncherRoot() {
     val ccProgress = ccAnim.value.coerceIn(0f, 1f)
     val ccVisible = ccProgress > 0.005f || ccOverscroll.value != 0f
 
-    // Ultra-smooth iOS spring blend between Lock Screen Wallpaper & Home Screen Wallpaper
-    val lockWallAlpha by animateFloatAsState(
-        targetValue = if (showLock && !showSettings) (1f - lockUnlockProgress * 0.85f).coerceIn(0f, 1f) else 0f,
-        animationSpec = spring(dampingRatio = 0.92f, stiffness = Spring.StiffnessMediumLow * lockState.animationSpeed),
-        label = "lockWallCrossfade"
-    )
-    val homeWallScale by animateFloatAsState(
-        targetValue = if (!showLock) 1f else (1.06f - 0.06f * lockUnlockProgress),
-        animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessLow * lockState.animationSpeed),
-        label = "homeWallScale"
-    )
-
     val homeBgBlurTarget = when {
-        showSettings -> 0f
+        showSettings || showLock -> 0f
         ccProgress > 0.005f -> lockState.ccWallpaperBlurDp * ccProgress
         homeOverlayOrWidgetOpen -> lockState.todayBgBlurDp
         else -> 0f
@@ -201,10 +211,9 @@ fun Ios26LauncherRoot() {
         animationSpec = spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMediumLow),
         label = "smoothHomeBgBlur"
     )
-
     val liveHomeIconBlurDp = (lockState.ccIconBlurDp * ccProgress).coerceIn(0f, 60f)
 
-    val systemBlurDp = if (showLock) lockState.lockBlurDp else smoothHomeBgBlur
+    val systemBlurDp = if (showLock) 0f else smoothHomeBgBlur
     LaunchedEffect(systemBlurDp.toInt()) {
         val activity = context as? Activity ?: return@LaunchedEffect
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -242,48 +251,28 @@ fun Ios26LauncherRoot() {
                     rootH = coords.size.height.toFloat().coerceAtLeast(1f)
                 }
         ) {
-            // Dedicated Home Screen Wallpaper Layer (smooth zoom + fluid blur)
+            // Home Screen Wallpaper Layer (only visible behind Home Screen; never bleeds into Lock Screen!)
             if (homeWallImage != null) {
                 Image(
                     bitmap = homeWallImage!!,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { scaleX = homeWallScale; scaleY = homeWallScale }
-                        .blur(smoothHomeBgBlur.dp)
-                )
-            }
-
-            // Dedicated Lock Screen Wallpaper Layer (cross-fades smoothly on unlock!)
-            if (lockWallImage != null && lockWallAlpha > 0.005f) {
-                Image(
-                    bitmap = lockWallImage!!,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = lockWallAlpha }
-                        .blur(lockState.lockBlurDp.coerceIn(0f, 60f).dp)
+                    modifier = Modifier.fillMaxSize().blur(smoothHomeBgBlur.dp)
                 )
             }
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = lockState.wallpaperDimAlpha.coerceIn(0f, 0.70f)))
+                    .background(if (!showLock) Color.Black.copy(alpha = lockState.wallpaperDimAlpha.coerceIn(0f, 0.70f)) else Color.Transparent)
             ) {
-                // Ultra-Smooth iPhone Spring Home Screen Entry
                 AnimatedVisibility(
                     visible = !showLock && !showSettings,
                     enter = fadeIn(tween(240)) + scaleIn(
-                        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow * lockState.animationSpeed),
-                        initialScale = 0.90f
+                        animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow * lockState.animationSpeed),
+                        initialScale = 0.92f
                     ),
-                    exit = fadeOut(tween(180)) + scaleOut(
-                        animationSpec = spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMedium),
-                        targetScale = 0.94f
-                    )
+                    exit = fadeOut(tween(150))
                 ) {
                     Box(
                         modifier = Modifier
@@ -355,13 +344,15 @@ fun Ios26LauncherRoot() {
                     }
                 }
 
+                // Clean Self-Contained Lock Screen (Opaque Lock Wallpaper + Watch + Crisp Depth Cutout + Waterdrop Passcode)
                 AnimatedVisibility(
                     visible = showLock && !showSettings,
-                    enter = fadeIn(tween(220)),
+                    enter = fadeIn(tween(180)),
                     exit = fadeOut(tween(180))
                 ) {
                     TallClockLockView(
                         lockState = lockState,
+                        lockWallpaperBitmap = lockWallImage ?: homeWallImage,
                         depthSubjectBitmap = depthCutoutImage,
                         onUpdateLockState = updateState,
                         onRequestPickWallpaper = requestPickWallpaper,
@@ -422,7 +413,6 @@ fun Ios26LauncherRoot() {
                     )
                 }
 
-                // Interactive Full-Screen Wallpaper Preview, Pinch-Zoom Crop & Pan Dialog
                 cropPreviewBitmap?.let { bmp ->
                     WallpaperCropDialog(
                         sourceBitmap = bmp,

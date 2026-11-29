@@ -300,8 +300,8 @@ object WallpaperStore {
 
                         // Step 3: Crisp Anti-Aliased Hermite Smoothstep Alpha Ramp
                         val centerThresh = (0.76f - sensitivity.coerceIn(0.05f, 1f) * 0.48f).coerceIn(0.24f, 0.78f)
-                        val low = (centerThresh - 0.10f).coerceIn(0.05f, 0.85f)
-                        val high = (centerThresh + 0.12f).coerceIn(low + 0.06f, 0.98f)
+                        val low = (centerThresh - 0.04f).coerceIn(0.08f, 0.88f)
+                        val high = (centerThresh + 0.05f).coerceIn(low + 0.04f, 0.98f)
                         val invRange = 1f / (high - low)
 
                         var fgCount = 0

@@ -92,7 +92,11 @@ data class LockCustomState(
     val widgetTintArgb: Long = 0L,
     val wallpaperVersion: Int = 0,
     val lockWallpaperVersion: Int = 0,
-    val homeWallpaperVersion: Int = 0
+    val homeWallpaperVersion: Int = 0,
+    val useIphoneIcons: Boolean = true,
+    val enableRealLockScreen: Boolean = true,
+    val passcodeEnabled: Boolean = true,
+    val passcodePin: String = "1234"
 )
 
 object LauncherPrefs {
@@ -141,7 +145,11 @@ object LauncherPrefs {
             widgetTintArgb = p.getLong("widgetTintArgb", 0L),
             wallpaperVersion = p.getInt("wallpaperVersion", 0),
             lockWallpaperVersion = p.getInt("lockWallpaperVersion", 0),
-            homeWallpaperVersion = p.getInt("homeWallpaperVersion", 0)
+            homeWallpaperVersion = p.getInt("homeWallpaperVersion", 0),
+            useIphoneIcons = p.getBoolean("useIphoneIcons", true),
+            enableRealLockScreen = p.getBoolean("enableRealLockScreen", true),
+            passcodeEnabled = p.getBoolean("passcodeEnabled", true),
+            passcodePin = p.getString("passcodePin", "1234") ?: "1234"
         )
     }
 
@@ -188,6 +196,10 @@ object LauncherPrefs {
             .putInt("wallpaperVersion", s.wallpaperVersion)
             .putInt("lockWallpaperVersion", s.lockWallpaperVersion)
             .putInt("homeWallpaperVersion", s.homeWallpaperVersion)
+            .putBoolean("useIphoneIcons", s.useIphoneIcons)
+            .putBoolean("enableRealLockScreen", s.enableRealLockScreen)
+            .putBoolean("passcodeEnabled", s.passcodeEnabled)
+            .putString("passcodePin", s.passcodePin)
             .apply()
     }
 }

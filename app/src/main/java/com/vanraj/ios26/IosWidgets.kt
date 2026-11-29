@@ -168,10 +168,9 @@ fun IosTodayWidgetPage(
                     suggestions.take(8).chunked(4).forEach { rowApps ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             rowApps.forEach { app ->
-                                Image(
-                                    bitmap = app.icon, contentDescription = app.name, contentScale = ContentScale.Crop,
-                                    modifier = Modifier.size(iconSize).clip(RoundedCornerShape(iconCorner)).clickable { launchAppFromWidget(context, app.pkg) }
-                                )
+                                Box(modifier = Modifier.clickable { launchAppFromWidget(context, app.pkg) }) {
+                                    IosAppIconView(app = app, size = iconSize.coerceAtMost(58.dp), useIphoneIcons = lockState.useIphoneIcons)
+                                }
                             }
                             repeat(4 - rowApps.size) { Spacer(Modifier.size(iconSize)) }
                         }

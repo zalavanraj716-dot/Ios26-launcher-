@@ -20,6 +20,8 @@ import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -250,7 +252,7 @@ fun LauncherSettingsScreen(
                                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                             apps.take(2).forEach { app ->
                                                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    Image(bitmap = app.icon, contentDescription = app.name, contentScale = ContentScale.Crop, modifier = Modifier.size(previewHomeSize).clip(RoundedCornerShape((previewHomeSize.value * 0.24f).dp)))
+                                                    IosAppIconView(app = app, size = previewHomeSize, useIphoneIcons = lockState.useIphoneIcons)
                                                     if (lockState.showAppLabels) Text(app.name, color = Color.White, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(previewHomeSize + 8.dp))
                                                 }
                                             }
@@ -263,7 +265,7 @@ fun LauncherSettingsScreen(
                                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                                             for (c in 0..1) {
                                                                 val item = libIcons.getOrNull(r * 2 + c)
-                                                                if (item != null) Image(bitmap = item.icon, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(previewLibSize).clip(RoundedCornerShape((previewLibSize.value * 0.24f).dp)))
+                                                                if (item != null) IosAppIconView(app = item, size = previewLibSize, useIphoneIcons = lockState.useIphoneIcons)
                                                                 else Box(Modifier.size(previewLibSize).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.35f)))
                                                             }
                                                         }
@@ -369,6 +371,49 @@ fun LauncherSettingsScreen(
                             Slider(lockState.clockOpacity, { previewMode = "lock"; onUpdateLockState(lockState.copy(clockOpacity = it.coerceIn(0.08f, 1f))) }, valueRange = 0.08f..1f)
 
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Real Lock Screen (Power Button)", color = Color(0xFF30D158), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Switch(lockState.enableRealLockScreen, { enabled ->
+                                    onUpdateLockState(lockState.copy(enableRealLockScreen = enabled))
+                                    if (enabled) IosLockScreenService.start(context) else IosLockScreenService.stop(context)
+                                })
+                            }
+                            if (lockState.enableRealLockScreen && !Settings.canDrawOverlays(context)) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFFF9500))
+                                        .clickable {
+                                            runCatching {
+                                                context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                            }
+                                        }.padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("Allow Display Over Apps (For Wake Lock)", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Waterdrop Passcode Lock (PIN)", color = Color(0xFF64D2FF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Switch(lockState.passcodeEnabled, { onUpdateLockState(lockState.copy(passcodeEnabled = it)) })
+                            }
+                            if (lockState.passcodeEnabled) {
+                                OutlinedTextField(
+                                    value = lockState.passcodePin,
+                                    onValueChange = { txt ->
+                                        val clean = txt.filter { it.isDigit() }.take(4)
+                                        onUpdateLockState(lockState.copy(passcodePin = clean))
+                                    },
+                                    label = { Text("4-Digit Passcode (Default 1234)", color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp) },
+                                    singleLine = true,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = Color.White,
+                                        unfocusedTextColor = Color.White,
+                                        focusedBorderColor = Color(0xFF0A84FF),
+                                        unfocusedBorderColor = Color.White.copy(alpha = 0.35f)
+                                    ),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text("Depth Effect (Subject Stays Fixed)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 Switch(lockState.depthEffectEnabled, { previewMode = "lock"; onUpdateLockState(lockState.copy(depthEffectEnabled = it)) })
                             }
@@ -451,6 +496,10 @@ fun LauncherSettingsScreen(
                             Slider(lockState.iconSizeDp, { previewMode = "icons"; onUpdateLockState(lockState.copy(iconSizeDp = it.coerceIn(44f, 76f))) }, valueRange = 44f..76f)
                             Text("App Library Icon Size: " + lockState.appLibraryIconSizeDp.toInt().toString() + "dp", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
                             Slider(lockState.appLibraryIconSizeDp, { previewMode = "icons"; onUpdateLockState(lockState.copy(appLibraryIconSizeDp = it.coerceIn(36f, 62f))) }, valueRange = 36f..62f)
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("iPhone App Icons Style", color = Color(0xFF64D2FF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Switch(lockState.useIphoneIcons, { previewMode = "icons"; onUpdateLockState(lockState.copy(useIphoneIcons = it)) })
+                            }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text("Show App Labels", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 Switch(lockState.showAppLabels, { previewMode = "icons"; onUpdateLockState(lockState.copy(showAppLabels = it)) })
