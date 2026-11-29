@@ -1,5 +1,4 @@
 package com.vanraj.ios26
-import android.service.notification.StatusBarNotification
 
 import android.content.ComponentName
 import android.content.Context
@@ -172,23 +171,5 @@ object RealMediaController {
         val m = totalSec / 60
         val s = totalSec % 60
         return "%d:%02d".format(m, s)
-    }
-
-    override fun onListenerConnected() {
-        super.onListenerConnected()
-        LockNotificationStore.onDismissKey = { k -> runCatching { cancelNotification(k) } }
-        LockNotificationStore.syncFromService(applicationContext, runCatching { activeNotifications }.getOrNull())
-    }
-
-    override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        super.onNotificationPosted(sbn)
-        LockNotificationStore.onDismissKey = { k -> runCatching { cancelNotification(k) } }
-        LockNotificationStore.syncFromService(applicationContext, runCatching { activeNotifications }.getOrNull())
-    }
-
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        super.onNotificationRemoved(sbn)
-        LockNotificationStore.onDismissKey = { k -> runCatching { cancelNotification(k) } }
-        LockNotificationStore.syncFromService(applicationContext, runCatching { activeNotifications }.getOrNull())
     }
 }
