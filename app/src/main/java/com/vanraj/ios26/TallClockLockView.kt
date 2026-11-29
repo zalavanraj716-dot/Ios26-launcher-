@@ -57,10 +57,10 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 val clockGlassStyleOptions = listOf(
-    "waterdrop_frosted" to "Waterdrop+Frost",
-    "waterdrop" to "Waterdrop",
+    "waterdrop_frosted" to "iOS 26 Glass",
+    "waterdrop" to "Clear Glass",
     "frosted" to "Frosted",
-    "crystal" to "Crystal",
+    "crystal" to "Crystal Rim",
     "prism" to "Prism",
     "solid" to "Solid"
 )
@@ -85,20 +85,19 @@ fun GlassDigitalClockText(
 ) {
     val thick = lockState.clockThickness.coerceIn(0f, 1f)
     val clockFont = rememberIosClockFontByStyle(lockState.clockFontIndex, thick)
-    val dynamicWeight = FontWeight((100 + (thick * 800f).toInt()).coerceIn(100, 900))
+    val dynamicWeight = FontWeight((200 + (thick * 700f).toInt()).coerceIn(200, 900))
     val fontSizeSp = (lockState.clockSizeSp.coerceIn(64f, 185f) * scaleMultiplier).sp
     val lineHeightSp = (lockState.clockSizeSp.coerceIn(64f, 185f) * 0.94f * scaleMultiplier).sp
 
-    // Full continuous thickness stroke for making the entire watch text thin -> ultra bold
-    val bodyThickStrokePx = ((thick - 0.15f).coerceAtLeast(0f) * 20f * scaleMultiplier)
-    val borderW = lockState.clockBorderWidth.coerceIn(0f, 10f) * scaleMultiplier
+    // Clean sleek thin specular glass rim (matching Image 2: 11:57 — NO bloated heavy border!)
+    val borderStrokePx = (lockState.clockBorderWidth.coerceIn(0f, 4.5f) * 1.15f * scaleMultiplier)
     val glow = lockState.clockBorderGlow.coerceIn(0f, 1f)
+    val extraBoldPx = ((thick - 0.60f).coerceAtLeast(0f) * 11f * scaleMultiplier)
 
     val tint = if (lockState.clockColorArgb == 0x00FFFFFFL) Color.White else Color(lockState.clockColorArgb)
     val op = lockState.clockOpacity.coerceIn(0.08f, 1f)
     val isSolid = !lockState.clockGlassMode || lockState.clockGlassStyle == "solid"
 
-    // TransformOrigin(0.5f, 0f) keeps top neatly below Date and stretches DOWNWARD behind the subject!
     val stretchMod = Modifier.graphicsLayer {
         transformOrigin = TransformOrigin(0.5f, 0f)
         scaleX = lockState.clockScaleX.coerceIn(0.45f, 1.80f)
@@ -106,29 +105,29 @@ fun GlassDigitalClockText(
     }
 
     Box(contentAlignment = Alignment.TopCenter, modifier = stretchMod) {
-        // 1. Adjustable Outer Border Glow Layer (soft luminous halo around edges)
-        if (glow > 0.02f && borderW > 0.15f) {
+        // 1. Subtle Optical Edge Glow (clean soft specular sheen, never a thick muddy cloud)
+        if (glow > 0.04f && borderStrokePx > 0.1f) {
             Text(
                 text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
                 fontSize = fontSizeSp, lineHeight = lineHeightSp,
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
                 style = TextStyle(
-                    color = tint.copy(alpha = (0.78f * glow).coerceIn(0f, 0.92f)),
-                    drawStyle = Stroke(width = (borderW * 2.4f + bodyThickStrokePx * 0.55f + 2f * scaleMultiplier), join = StrokeJoin.Round)
+                    color = Color.White.copy(alpha = (0.34f * glow).coerceIn(0f, 0.42f)),
+                    drawStyle = Stroke(width = (borderStrokePx * 2.0f + 1.2f * scaleMultiplier), join = StrokeJoin.Round)
                 ),
-                modifier = Modifier.blur((6.5f * glow * scaleMultiplier).coerceAtLeast(1f).dp)
+                modifier = Modifier.blur((3.2f * glow * scaleMultiplier).coerceAtLeast(0.8f).dp)
             )
         }
 
         if (isSolid) {
-            if (bodyThickStrokePx > 0.5f) {
+            if (extraBoldPx > 0.4f) {
                 Text(
                     text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
                     fontSize = fontSizeSp, lineHeight = lineHeightSp,
                     maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
                     style = TextStyle(
                         color = tint.copy(alpha = op),
-                        drawStyle = Stroke(width = bodyThickStrokePx, join = StrokeJoin.Round)
+                        drawStyle = Stroke(width = extraBoldPx, join = StrokeJoin.Round)
                     )
                 )
             }
@@ -138,49 +137,56 @@ fun GlassDigitalClockText(
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
                 style = TextStyle(
                     color = tint.copy(alpha = op),
-                    shadow = Shadow(Color.Black.copy(alpha = 0.24f), Offset(0f, 4f * scaleMultiplier), 10f * scaleMultiplier)
+                    shadow = Shadow(Color.Black.copy(alpha = 0.20f), Offset(0f, 3f * scaleMultiplier), 8f * scaleMultiplier)
                 )
             )
         } else {
-            // Frosted soft interior diffusion
-            if (lockState.clockGlassStyle == "waterdrop_frosted" || lockState.clockGlassStyle == "frosted") {
+            // Optional gentle frosted mist inside digits
+            if (lockState.clockGlassStyle == "frosted") {
                 Text(
                     text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
                     fontSize = fontSizeSp, lineHeight = lineHeightSp,
                     maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                    style = TextStyle(color = tint.copy(alpha = (0.45f * op).coerceIn(0.06f, 0.55f))),
-                    modifier = Modifier.blur((5f * scaleMultiplier).dp)
+                    style = TextStyle(color = tint.copy(alpha = (0.32f * op).coerceIn(0.04f, 0.38f))),
+                    modifier = Modifier.blur((4.5f * scaleMultiplier).dp)
                 )
             }
 
-            // Translucent Liquid-Glass body fill (+ thickness boost across entire text!)
-            val fillBrush = if (lockState.clockGlassStyle == "prism") {
-                Brush.linearGradient(
+            // Authentic iOS 26 Liquid Glass Translucent Fill (clear middle + bright refracted top/bottom caustic like 11:57!)
+            val fillBrush = when (lockState.clockGlassStyle) {
+                "prism" -> Brush.linearGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.78f * op),
-                        Color(0xFF9BE7FF).copy(alpha = 0.62f * op),
-                        Color(0xFFFFC1E3).copy(alpha = 0.64f * op),
-                        Color(0xFFFFF1A8).copy(alpha = 0.72f * op)
+                        Color.White.copy(alpha = 0.65f * op),
+                        Color(0xFF9BE7FF).copy(alpha = 0.48f * op),
+                        Color(0xFFFFC1E3).copy(alpha = 0.50f * op),
+                        Color(0xFFFFF1A8).copy(alpha = 0.60f * op)
                     )
                 )
-            } else {
-                Brush.verticalGradient(
+                "crystal" -> Brush.verticalGradient(
                     listOf(
-                        tint.copy(alpha = (0.76f * op).coerceIn(0.04f, 0.88f)),
-                        tint.copy(alpha = (0.28f * op).coerceIn(0.02f, 0.45f)),
-                        tint.copy(alpha = (0.56f * op).coerceIn(0.04f, 0.72f))
+                        tint.copy(alpha = 0.24f * op),
+                        tint.copy(alpha = 0.06f * op),
+                        tint.copy(alpha = 0.30f * op)
+                    )
+                )
+                else -> Brush.verticalGradient(
+                    listOf(
+                        tint.copy(alpha = (0.52f * op).coerceIn(0.05f, 0.68f)),
+                        tint.copy(alpha = (0.18f * op).coerceIn(0.03f, 0.34f)),
+                        tint.copy(alpha = (0.28f * op).coerceIn(0.04f, 0.44f)),
+                        Color.White.copy(alpha = (0.64f * op).coerceIn(0.08f, 0.78f))
                     )
                 )
             }
 
-            if (bodyThickStrokePx > 0.5f) {
+            if (extraBoldPx > 0.4f) {
                 Text(
                     text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
                     fontSize = fontSizeSp, lineHeight = lineHeightSp,
                     maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
                     style = TextStyle(
                         brush = fillBrush,
-                        drawStyle = Stroke(width = bodyThickStrokePx, join = StrokeJoin.Round)
+                        drawStyle = Stroke(width = extraBoldPx, join = StrokeJoin.Round)
                     )
                 )
             }
@@ -191,14 +197,14 @@ fun GlassDigitalClockText(
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
                 style = TextStyle(
                     brush = fillBrush,
-                    shadow = Shadow(Color.Black.copy(alpha = 0.22f), Offset(0f, 5f * scaleMultiplier), 12f * scaleMultiplier)
+                    shadow = Shadow(Color.Black.copy(alpha = 0.16f), Offset(0f, 3f * scaleMultiplier), 9f * scaleMultiplier)
                 )
             )
         }
 
-        // 2. Adjustable Crisp Outer Border Rim (works in both Glass & Solid modes!)
-        if (borderW > 0.15f) {
-            val rimAlpha = (0.22f + 0.78f * glow).coerceIn(0f, 1f)
+        // 2. Razor-Thin Specular Glass Rim (1.3px–4.5px crisp edge matching 11:57!)
+        if (borderStrokePx > 0.1f) {
+            val rimAlpha = (0.35f + 0.62f * glow).coerceIn(0f, 0.98f)
             Text(
                 text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
                 fontSize = fontSizeSp, lineHeight = lineHeightSp,
@@ -207,11 +213,11 @@ fun GlassDigitalClockText(
                     brush = Brush.linearGradient(
                         listOf(
                             Color.White.copy(alpha = rimAlpha),
-                            tint.copy(alpha = (rimAlpha * 0.55f).coerceIn(0f, 0.90f)),
-                            Color.White.copy(alpha = (rimAlpha * 0.92f).coerceIn(0f, 1f))
+                            tint.copy(alpha = (rimAlpha * 0.38f).coerceIn(0f, 0.65f)),
+                            Color.White.copy(alpha = (rimAlpha * 0.96f).coerceIn(0f, 1f))
                         )
                     ),
-                    drawStyle = Stroke(width = (borderW * 1.45f + bodyThickStrokePx * 0.35f), join = StrokeJoin.Round)
+                    drawStyle = Stroke(width = borderStrokePx, join = StrokeJoin.Round)
                 )
             )
         }
@@ -223,6 +229,8 @@ fun TallClockLockView(
     lockState: LockCustomState,
     depthSubjectBitmap: ImageBitmap?,
     onUpdateLockState: (LockCustomState) -> Unit,
+    onRequestPickWallpaper: (WallpaperTarget) -> Unit = {},
+    onUnlockProgressChanged: (Float) -> Unit = {},
     torchOn: Boolean,
     onToggleTorch: () -> Unit,
     onOpenCalc: () -> Unit,
@@ -241,26 +249,27 @@ fun TallClockLockView(
     var batteryPct by remember { mutableIntStateOf(readBatteryLevel(context)) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
 
-    val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null && WallpaperStore.savePickedWallpaper(context, uri)) {
-            currentUpdate(currentState.copy(depthEffectEnabled = true, wallpaperVersion = currentState.wallpaperVersion + 1))
-        }
-    }
-
     val cutoutPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null && WallpaperStore.saveCustomDepthCutout(context, uri)) {
-            currentUpdate(currentState.copy(depthEffectEnabled = true, wallpaperVersion = currentState.wallpaperVersion + 1))
+            currentUpdate(
+                currentState.copy(
+                    depthEffectEnabled = true,
+                    lockWallpaperVersion = currentState.lockWallpaperVersion + 1
+                )
+            )
         }
     }
 
-    val unlockThresholdPx = with(density) { 125.dp.toPx() }
+    val unlockThresholdPx = with(density) { 115.dp.toPx() }
     val smoothOffsetY by animateFloatAsState(
         targetValue = dragOffsetY,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow * lockState.animationSpeed),
         label = "lockDragY"
     )
-    // 0f = locked, 1f = unlocked
-    val unlockProgress = (-smoothOffsetY / (unlockThresholdPx * 1.75f)).coerceIn(0f, 1f)
+    val unlockProgress = (-smoothOffsetY / (unlockThresholdPx * 1.65f)).coerceIn(0f, 1f)
+    LaunchedEffect(unlockProgress) { onUnlockProgressChanged(unlockProgress) }
+    DisposableEffect(Unit) { onDispose { onUnlockProgressChanged(0f) } }
+
     val topElementsAlpha = (1f - unlockProgress * 1.15f).coerceIn(0f, 1f)
     val bottomIconsAlpha = (1f - unlockProgress * 1.35f).coerceIn(0f, 1f)
 
@@ -273,7 +282,7 @@ fun TallClockLockView(
     }
 
     val dateObj = remember(nowMillis) { Date(nowMillis) }
-    val topDate = remember(nowMillis) { SimpleDateFormat("EEE MMM d", Locale.getDefault()).format(dateObj) }
+    val topDate = remember(nowMillis) { SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(dateObj) }
     val subDate = remember(nowMillis) { SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(dateObj) }
     val hhmm = remember(nowMillis) { SimpleDateFormat("H:mm", Locale.getDefault()).format(dateObj) }
     val iosTextFont = rememberIosTextFont(semiBold = true)
@@ -281,7 +290,6 @@ fun TallClockLockView(
     val clockTopDp = (if (customizing) 50 else 20) + lockState.clockTopOffsetDp.coerceIn(-10, 320)
     val visualClockHeightDp = (lockState.clockSizeSp.coerceIn(64f, 185f) * 0.94f * lockState.clockScaleY.coerceIn(0.50f, 2.50f)).dp
 
-    // Outer Box stays 100% STATIONARY so the Subject Depth Cutout NEVER shifts away from the Wallpaper!
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -306,13 +314,13 @@ fun TallClockLockView(
                 )
             }
     ) {
-        // LAYER 1: Date + Digital Watch (BEHIND the subject cutout! Moves UP on swipe-up unlock!)
+        // LAYER 1: Date + Digital Watch (BEHIND stationary subject cutout; glides UP on swipe!)
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .graphicsLayer {
-                    translationY = smoothOffsetY * 1.15f
+                    translationY = smoothOffsetY * 1.18f
                     alpha = topElementsAlpha
                 }
                 .padding(top = clockTopDp.dp, start = 14.dp, end = 14.dp),
@@ -320,17 +328,17 @@ fun TallClockLockView(
         ) {
             Text(
                 text = topDate,
-                color = Color.White.copy(alpha = 0.95f),
+                color = Color.White.copy(alpha = 0.96f),
                 fontSize = 18.sp,
                 fontFamily = iosTextFont,
                 fontWeight = FontWeight.SemiBold,
-                style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.28f), Offset(0f, 2f), 6f))
+                style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.25f), Offset(0f, 2f), 6f))
             )
             Spacer(Modifier.height(4.dp))
             GlassDigitalClockText(timeText = hhmm, lockState = lockState)
         }
 
-        // LAYER 2: 100% STATIONARY Subject Depth Cutout (NEVER moves when watch moves or on swipe!)
+        // LAYER 2: 100% STATIONARY HD AI Subject Depth Cutout (NEVER moves away from wallpaper!)
         if (lockState.depthEffectEnabled && depthSubjectBitmap != null) {
             Image(
                 bitmap = depthSubjectBitmap,
@@ -339,13 +347,12 @@ fun TallClockLockView(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        // Stays locked pixel-for-pixel on wallpaper, gently fades on unlock
                         alpha = (1f - unlockProgress * 1.05f).coerceIn(0f, 1f)
                     }
             )
         }
 
-        // LAYER 3A: Interactive Clock Frame + Curved Bottom-Right Handle (ON TOP of subject so always grabbable!)
+        // LAYER 3A: Interactive Clock Frame + Curved Bottom-Right Stretch Handle
         if (customizing) {
             Box(
                 modifier = Modifier
@@ -353,8 +360,7 @@ fun TallClockLockView(
                     .statusBarsPadding()
                     .padding(top = (clockTopDp + 24).dp, start = 20.dp, end = 20.dp)
                     .height(visualClockHeightDp.coerceIn(72.dp, 420.dp))
-                    .border(1.4.dp, Color.White.copy(alpha = 0.82f), RoundedCornerShape(24.dp))
-                    // Drag inside box to move ONLY the Watch up/down behind the stationary Subject!
+                    .border(1.4.dp, Color.White.copy(alpha = 0.80f), RoundedCornerShape(24.dp))
                     .pointerInput(Unit) {
                         detectDragGestures { change, dragAmount ->
                             change.consume()
@@ -364,7 +370,6 @@ fun TallClockLockView(
                     }
                     .clickable { showFontSheet = !showFontSheet; showDepthPopup = false }
             ) {
-                // Exact Red-Circled Curved Corner Handle: Drag smoothly for Nani/Moti + Pahori/Slim!
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -393,7 +398,7 @@ fun TallClockLockView(
             }
         }
 
-        // LAYER 3B: Top Bar, Customize Sheets, Widgets (move UP) & Bottom Light/Camera Icons (move DOWN!)
+        // LAYER 3B: Top Bar, Customize Controls, Widgets (glide UP) & Torch/Camera Icons (glide DOWN!)
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -424,9 +429,7 @@ fun TallClockLockView(
             if (customizing && showFontSheet) {
                 LiquidGlassSurface(
                     modifier = Modifier.fillMaxWidth().heightIn(max = 390.dp),
-                    cornerRadius = 30.dp,
-                    glassAlpha = 0.24f,
-                    borderAlpha = 0.72f
+                    cornerRadius = 30.dp, glassAlpha = 0.24f, borderAlpha = 0.72f
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -458,9 +461,9 @@ fun TallClockLockView(
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Text("Text Thickness (Patari - Jadi): ${(lockState.clockThickness * 100).toInt()}%", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             Slider(lockState.clockThickness, { onUpdateLockState(lockState.copy(clockThickness = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
-                            Text("Border Width (Kinari): ${"%.1f".format(lockState.clockBorderWidth)}", color = Color(0xFF64D2FF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Slider(lockState.clockBorderWidth, { onUpdateLockState(lockState.copy(clockBorderWidth = it.coerceIn(0f, 10f))) }, valueRange = 0f..10f)
-                            Text("Border Glow (Kinari Glow): ${(lockState.clockBorderGlow * 100).toInt()}%", color = Color(0xFF64D2FF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("Thin Glass Border: ${"%.2f".format(lockState.clockBorderWidth)}", color = Color(0xFF64D2FF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Slider(lockState.clockBorderWidth, { onUpdateLockState(lockState.copy(clockBorderWidth = it.coerceIn(0f, 4.5f))) }, valueRange = 0f..4.5f)
+                            Text("Border Glow: ${(lockState.clockBorderGlow * 100).toInt()}%", color = Color(0xFF64D2FF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             Slider(lockState.clockBorderGlow, { onUpdateLockState(lockState.copy(clockBorderGlow = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
                             Text("Glass Opacity: ${(lockState.clockOpacity * 100).toInt()}%", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             Slider(lockState.clockOpacity, { onUpdateLockState(lockState.copy(clockOpacity = it.coerceIn(0.08f, 1f))) }, valueRange = 0.08f..1f)
@@ -536,8 +539,8 @@ fun TallClockLockView(
                             Text("Depth Sensitivity: ${(lockState.depthSensitivity * 100).toInt()}%", color = Color.White.copy(0.85f), fontSize = 11.sp)
                             Slider(lockState.depthSensitivity, { onUpdateLockState(lockState.copy(depthSensitivity = it.coerceIn(0.05f, 1f))) }, valueRange = 0.05f..1f)
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(modifier = Modifier.weight(1f).clip(CircleShape).background(Color(0xFF0A84FF)).clickable { wallpaperPicker.launch("image/*") }.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                    Text("Pick Photo", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Box(modifier = Modifier.weight(1f).clip(CircleShape).background(Color(0xFF0A84FF)).clickable { onRequestPickWallpaper(WallpaperTarget.LOCK) }.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                    Text("Lock Wallpaper", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                                 Box(modifier = Modifier.weight(1f).clip(CircleShape).background(Color.White.copy(0.22f)).clickable { cutoutPicker.launch("image/*") }.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                                     Text("PNG Cutout", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -554,7 +557,7 @@ fun TallClockLockView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            LiquidGlassSurface(Modifier.size(40.dp), 12.dp, 0.24f, borderAlpha = 0.65f, onClick = { wallpaperPicker.launch("image/*") }) {
+                            LiquidGlassSurface(Modifier.size(40.dp), 12.dp, 0.24f, borderAlpha = 0.65f, onClick = { onRequestPickWallpaper(WallpaperTarget.LOCK) }) {
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Image, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
                             }
                             LiquidGlassSurface(Modifier.size(40.dp), 20.dp, 0.24f, borderAlpha = 0.65f, onClick = { showDepthPopup = !showDepthPopup }) {
@@ -567,12 +570,11 @@ fun TallClockLockView(
                     }
                 }
 
-                // Lock Widgets (slide UP with clock on swipe-up unlock!)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .graphicsLayer {
-                            translationY = smoothOffsetY * 1.15f
+                            translationY = smoothOffsetY * 1.18f
                             alpha = topElementsAlpha
                         },
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -612,13 +614,13 @@ fun TallClockLockView(
 
                 Spacer(Modifier.height(14.dp))
 
-                // Torch (Light) & Camera Icons: slide DOWNWARD (-smoothOffsetY > 0) on swipe-up unlock!
+                // Torch & Camera Icons glide smoothly DOWNWARD on swipe-up unlock!
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                         .graphicsLayer {
-                            translationY = -smoothOffsetY * 0.92f
+                            translationY = -smoothOffsetY * 0.96f
                             alpha = bottomIconsAlpha
                         },
                     horizontalArrangement = Arrangement.SpaceBetween,

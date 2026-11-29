@@ -7,15 +7,19 @@ import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -30,6 +34,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -71,13 +76,19 @@ fun Ios26LauncherRoot() {
     var torchOn by remember { mutableStateOf(false) }
     var homeOverlayOrWidgetOpen by remember { mutableStateOf(false) }
     var searchTrigger by remember { mutableIntStateOf(0) }
+    var lockUnlockProgress by remember { mutableFloatStateOf(0f) }
     var lockState by remember { mutableStateOf(LauncherPrefs.load(context)) }
+
+    var pendingPickTarget by remember { mutableStateOf(WallpaperTarget.LOCK) }
+    var cropPreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
     var rootW by remember { mutableFloatStateOf(1f) }
     var rootH by remember { mutableFloatStateOf(1f) }
 
-    var rawWallBmp by remember { mutableStateOf<Bitmap?>(null) }
-    var wallImage by remember { mutableStateOf<ImageBitmap?>(null) }
+    var rawLockBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var rawHomeBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var lockWallImage by remember { mutableStateOf<ImageBitmap?>(null) }
+    var homeWallImage by remember { mutableStateOf<ImageBitmap?>(null) }
     var widgetBlurredImage by remember { mutableStateOf<ImageBitmap?>(null) }
     var ccTileBlurredImage by remember { mutableStateOf<ImageBitmap?>(null) }
     var depthCutoutImage by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -87,31 +98,52 @@ fun Ios26LauncherRoot() {
         LauncherPrefs.save(context, next)
     }
 
-    // Load saved wallpaper bitmap (for real per-widget blur, separate CC wallpaper blur & depth cutout)
-    LaunchedEffect(lockState.wallpaperVersion) {
-        val loaded = withContext(Dispatchers.IO) { WallpaperStore.loadWallpaperBitmap(context) }
-        rawWallBmp = loaded
-        wallImage = loaded?.asImageBitmap()
+    val globalWallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val decoded = withContext(Dispatchers.IO) { WallpaperStore.decodePreviewBitmap(context, uri) }
+                if (decoded != null) cropPreviewBitmap = decoded
+            }
+        }
     }
 
-    // Recompute real blurred bitmap for Widget cards whenever widgetBlurDp or wallpaper changes
-    LaunchedEffect(rawWallBmp, lockState.widgetBlurDp.toInt()) {
-        val src = rawWallBmp
+    val requestPickWallpaper: (WallpaperTarget) -> Unit = { target ->
+        pendingPickTarget = target
+        globalWallpaperPicker.launch("image/*")
+    }
+
+    // Load dedicated Lock Screen Wallpaper
+    LaunchedEffect(lockState.lockWallpaperVersion, lockState.wallpaperVersion) {
+        val loaded = withContext(Dispatchers.IO) { WallpaperStore.loadLockWallpaperBitmap(context) }
+        rawLockBmp = loaded
+        lockWallImage = loaded?.asImageBitmap()
+    }
+
+    // Load dedicated Home Screen Wallpaper
+    LaunchedEffect(lockState.homeWallpaperVersion, lockState.wallpaperVersion) {
+        val loaded = withContext(Dispatchers.IO) { WallpaperStore.loadHomeWallpaperBitmap(context) }
+        rawHomeBmp = loaded
+        homeWallImage = loaded?.asImageBitmap()
+    }
+
+    // Widget Blur uses Home Screen Wallpaper
+    LaunchedEffect(rawHomeBmp, lockState.widgetBlurDp.toInt()) {
+        val src = rawHomeBmp
         widgetBlurredImage = if (src != null && lockState.widgetBlurDp > 0.5f) {
             withContext(Dispatchers.Default) { WallpaperStore.createBlurredBitmap(src, lockState.widgetBlurDp).asImageBitmap() }
         } else null
     }
 
-    // Recompute real blurred bitmap for Quick Center icons/cards whenever ccTileBlurDp or wallpaper changes
-    LaunchedEffect(rawWallBmp, lockState.ccTileBlurDp.toInt()) {
-        val src = rawWallBmp
+    // Quick Center Tile Blur uses Home Screen Wallpaper
+    LaunchedEffect(rawHomeBmp, lockState.ccTileBlurDp.toInt()) {
+        val src = rawHomeBmp
         ccTileBlurredImage = if (src != null && lockState.ccTileBlurDp > 0.5f) {
             withContext(Dispatchers.Default) { WallpaperStore.createBlurredBitmap(src, lockState.ccTileBlurDp).asImageBitmap() }
         } else null
     }
 
-    // Recompute Lock Screen Subject Depth Cutout (custom PNG if provided, else Auto Subject Cutout)
-    LaunchedEffect(rawWallBmp, lockState.wallpaperVersion, lockState.depthEffectEnabled, (lockState.depthSensitivity * 20).toInt()) {
+    // HD Bilinear AI Subject Depth Cutout runs on dedicated Lock Screen Wallpaper
+    LaunchedEffect(rawLockBmp, lockState.lockWallpaperVersion, lockState.depthEffectEnabled, (lockState.depthSensitivity * 20).toInt()) {
         if (!lockState.depthEffectEnabled) {
             depthCutoutImage = null
             return@LaunchedEffect
@@ -119,7 +151,7 @@ fun Ios26LauncherRoot() {
         depthCutoutImage = withContext(Dispatchers.Default) {
             val custom = WallpaperStore.loadCustomCutoutBitmap(context)
             if (custom != null) custom.asImageBitmap()
-            else rawWallBmp?.let { WallpaperStore.createBestDepthCutout(it, lockState.depthSensitivity).asImageBitmap() }
+            else rawLockBmp?.let { WallpaperStore.createBestDepthCutout(it, lockState.depthSensitivity).asImageBitmap() }
         }
     }
 
@@ -145,22 +177,39 @@ fun Ios26LauncherRoot() {
     val ccProgress = ccAnim.value.coerceIn(0f, 1f)
     val ccVisible = ccProgress > 0.005f || ccOverscroll.value != 0f
 
-    // Separate live wallpaper blur vs Home Screen icons blur!
-    val targetWallpaperBlurDp = when {
+    // Ultra-smooth iOS spring blend between Lock Screen Wallpaper & Home Screen Wallpaper
+    val lockWallAlpha by animateFloatAsState(
+        targetValue = if (showLock && !showSettings) (1f - lockUnlockProgress * 0.85f).coerceIn(0f, 1f) else 0f,
+        animationSpec = spring(dampingRatio = 0.92f, stiffness = Spring.StiffnessMediumLow * lockState.animationSpeed),
+        label = "lockWallCrossfade"
+    )
+    val homeWallScale by animateFloatAsState(
+        targetValue = if (!showLock) 1f else (1.06f - 0.06f * lockUnlockProgress),
+        animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessLow * lockState.animationSpeed),
+        label = "homeWallScale"
+    )
+
+    val homeBgBlurTarget = when {
         showSettings -> 0f
-        showLock -> lockState.lockBlurDp
         ccProgress > 0.005f -> lockState.ccWallpaperBlurDp * ccProgress
         homeOverlayOrWidgetOpen -> lockState.todayBgBlurDp
         else -> 0f
     }.coerceIn(0f, 80f)
 
+    val smoothHomeBgBlur by animateFloatAsState(
+        targetValue = homeBgBlurTarget,
+        animationSpec = spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMediumLow),
+        label = "smoothHomeBgBlur"
+    )
+
     val liveHomeIconBlurDp = (lockState.ccIconBlurDp * ccProgress).coerceIn(0f, 60f)
 
-    LaunchedEffect(targetWallpaperBlurDp.toInt()) {
+    val systemBlurDp = if (showLock) lockState.lockBlurDp else smoothHomeBgBlur
+    LaunchedEffect(systemBlurDp.toInt()) {
         val activity = context as? Activity ?: return@LaunchedEffect
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching {
-                val px = (targetWallpaperBlurDp * context.resources.displayMetrics.density).toInt().coerceIn(0, 150)
+                val px = (systemBlurDp * context.resources.displayMetrics.density).toInt().coerceIn(0, 150)
                 if (px > 0) {
                     activity.window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                     activity.window.setBackgroundBlurRadius(px)
@@ -174,8 +223,8 @@ fun Ios26LauncherRoot() {
         }
     }
 
-    val backdropData = remember(wallImage, widgetBlurredImage, ccTileBlurredImage, rootW, rootH) {
-        BackdropBlurData(wallImage, widgetBlurredImage, ccTileBlurredImage, rootW, rootH)
+    val backdropData = remember(homeWallImage, lockWallImage, widgetBlurredImage, ccTileBlurredImage, rootW, rootH) {
+        BackdropBlurData(homeWallImage, lockWallImage, widgetBlurredImage, ccTileBlurredImage, rootW, rootH)
     }
 
     CompositionLocalProvider(
@@ -193,13 +242,29 @@ fun Ios26LauncherRoot() {
                     rootH = coords.size.height.toFloat().coerceAtLeast(1f)
                 }
         ) {
-            // Dedicated Wallpaper Layer (enables 100% real independent wallpaper blur on Samsung A15 + Depth Effect!)
-            if (wallImage != null) {
+            // Dedicated Home Screen Wallpaper Layer (smooth zoom + fluid blur)
+            if (homeWallImage != null) {
                 Image(
-                    bitmap = wallImage!!,
+                    bitmap = homeWallImage!!,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().blur(targetWallpaperBlurDp.dp)
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { scaleX = homeWallScale; scaleY = homeWallScale }
+                        .blur(smoothHomeBgBlur.dp)
+                )
+            }
+
+            // Dedicated Lock Screen Wallpaper Layer (cross-fades smoothly on unlock!)
+            if (lockWallImage != null && lockWallAlpha > 0.005f) {
+                Image(
+                    bitmap = lockWallImage!!,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = lockWallAlpha }
+                        .blur(lockState.lockBlurDp.coerceIn(0f, 60f).dp)
                 )
             }
 
@@ -208,13 +273,17 @@ fun Ios26LauncherRoot() {
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = lockState.wallpaperDimAlpha.coerceIn(0f, 0.70f)))
             ) {
+                // Ultra-Smooth iPhone Spring Home Screen Entry
                 AnimatedVisibility(
                     visible = !showLock && !showSettings,
-                    enter = fadeIn(tween(220)) + scaleIn(
-                        animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow * lockState.animationSpeed),
-                        initialScale = 0.94f
+                    enter = fadeIn(tween(240)) + scaleIn(
+                        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow * lockState.animationSpeed),
+                        initialScale = 0.90f
                     ),
-                    exit = fadeOut(tween(180)) + scaleOut(animationSpec = tween(180), targetScale = 0.96f)
+                    exit = fadeOut(tween(180)) + scaleOut(
+                        animationSpec = spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMedium),
+                        targetScale = 0.94f
+                    )
                 ) {
                     Box(
                         modifier = Modifier
@@ -239,9 +308,9 @@ fun Ios26LauncherRoot() {
                                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                         if (!change.pressed) {
                                             if (draggingCc) {
-                                                val shouldOpen = ccAnim.value > 0.25f
-                                                scope.launch { ccOverscroll.animateTo(0f, spring(0.55f, Spring.StiffnessMedium)) }
-                                                scope.launch { ccAnim.animateTo(if (shouldOpen) 1f else 0f, spring(0.78f, Spring.StiffnessMediumLow)) }
+                                                val shouldOpen = ccAnim.value > 0.24f
+                                                scope.launch { ccOverscroll.animateTo(0f, spring(0.58f, Spring.StiffnessMediumLow)) }
+                                                scope.launch { ccAnim.animateTo(if (shouldOpen) 1f else 0f, spring(0.82f, Spring.StiffnessMediumLow)) }
                                             }
                                             break
                                         }
@@ -249,7 +318,7 @@ fun Ios26LauncherRoot() {
                                         val dy = change.position.y - startY
                                         if (!draggingCc) {
                                             if (abs(dx) > 24f && abs(dx) > abs(dy)) break
-                                            if (isRightCcZone && dy > 16f && dy > abs(dx) * 1.15f) {
+                                            if (isRightCcZone && dy > 14f && dy > abs(dx) * 1.15f) {
                                                 draggingCc = true
                                             } else if (!isRightCcZone && dy > triggerPx && dy > abs(dx) * 1.25f) {
                                                 change.consume()
@@ -273,7 +342,7 @@ fun Ios26LauncherRoot() {
                             lockState = lockState,
                             onUpdateLockState = updateState,
                             onOpenLockScreen = { showLock = true },
-                            onOpenControlCenter = { scope.launch { ccAnim.animateTo(1f, spring(0.78f, Spring.StiffnessMediumLow)) } },
+                            onOpenControlCenter = { scope.launch { ccAnim.animateTo(1f, spring(0.82f, Spring.StiffnessMediumLow)) } },
                             onOpenSettings = { showSettings = true },
                             onBackdropBlurRequested = { homeOverlayOrWidgetOpen = it },
                             searchTrigger = searchTrigger
@@ -288,13 +357,15 @@ fun Ios26LauncherRoot() {
 
                 AnimatedVisibility(
                     visible = showLock && !showSettings,
-                    enter = fadeIn(tween(200)),
-                    exit = fadeOut(tween(150))
+                    enter = fadeIn(tween(220)),
+                    exit = fadeOut(tween(180))
                 ) {
                     TallClockLockView(
                         lockState = lockState,
                         depthSubjectBitmap = depthCutoutImage,
                         onUpdateLockState = updateState,
+                        onRequestPickWallpaper = requestPickWallpaper,
+                        onUnlockProgressChanged = { lockUnlockProgress = it },
                         torchOn = torchOn,
                         onToggleTorch = { val next = !torchOn; if (toggleTorchSafe(context, next)) torchOn = next },
                         onOpenCalc = { runCatching { context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALCULATOR).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
@@ -323,25 +394,61 @@ fun Ios26LauncherRoot() {
                         },
                         onSwipeProgressEnd = {
                             val keepOpen = ccAnim.value > 0.72f
-                            scope.launch { ccOverscroll.animateTo(0f, spring(0.52f, Spring.StiffnessMedium)) }
-                            scope.launch { ccAnim.animateTo(if (keepOpen) 1f else 0f, spring(0.80f, Spring.StiffnessMediumLow)) }
+                            scope.launch { ccOverscroll.animateTo(0f, spring(0.56f, Spring.StiffnessMediumLow)) }
+                            scope.launch { ccAnim.animateTo(if (keepOpen) 1f else 0f, spring(0.84f, Spring.StiffnessMediumLow)) }
                         },
                         onOpenSettings = { showSettings = true },
                         onDismiss = {
                             scope.launch { ccOverscroll.snapTo(0f) }
-                            scope.launch { ccAnim.animateTo(0f, spring(0.84f, Spring.StiffnessMediumLow)) }
+                            scope.launch { ccAnim.animateTo(0f, spring(0.86f, Spring.StiffnessMediumLow)) }
                         }
                     )
                 }
 
-                AnimatedVisibility(visible = showSettings, enter = fadeIn(tween(200)), exit = fadeOut(tween(180))) {
+                AnimatedVisibility(
+                    visible = showSettings,
+                    enter = fadeIn(tween(220)) + scaleIn(spring(0.86f, Spring.StiffnessMediumLow), initialScale = 0.96f),
+                    exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.96f)
+                ) {
                     LauncherSettingsScreen(
                         apps = apps,
                         lockState = lockState,
+                        depthSubjectBitmap = depthCutoutImage,
                         onUpdateLockState = updateState,
+                        onRequestPickWallpaper = requestPickWallpaper,
                         onOpenLockScreen = { showLock = true },
-                        onOpenControlCenter = { scope.launch { ccAnim.animateTo(1f, spring(0.78f, Spring.StiffnessMediumLow)) } },
+                        onOpenControlCenter = { scope.launch { ccAnim.animateTo(1f, spring(0.82f, Spring.StiffnessMediumLow)) } },
                         onClose = { showSettings = false }
+                    )
+                }
+
+                // Interactive Full-Screen Wallpaper Preview, Pinch-Zoom Crop & Pan Dialog
+                cropPreviewBitmap?.let { bmp ->
+                    WallpaperCropDialog(
+                        sourceBitmap = bmp,
+                        initialTarget = pendingPickTarget,
+                        lockState = lockState,
+                        onCancel = { cropPreviewBitmap = null },
+                        onConfirm = { cropped, target ->
+                            cropPreviewBitmap = null
+                            scope.launch {
+                                val ok = withContext(Dispatchers.IO) {
+                                    WallpaperStore.saveCroppedWallpaper(context, cropped, target)
+                                }
+                                if (ok) {
+                                    val next = when (target) {
+                                        WallpaperTarget.LOCK -> lockState.copy(depthEffectEnabled = true, lockWallpaperVersion = lockState.lockWallpaperVersion + 1)
+                                        WallpaperTarget.HOME -> lockState.copy(homeWallpaperVersion = lockState.homeWallpaperVersion + 1)
+                                        WallpaperTarget.BOTH -> lockState.copy(
+                                            depthEffectEnabled = true,
+                                            lockWallpaperVersion = lockState.lockWallpaperVersion + 1,
+                                            homeWallpaperVersion = lockState.homeWallpaperVersion + 1
+                                        )
+                                    }
+                                    updateState(next)
+                                }
+                            }
+                        }
                     )
                 }
             }

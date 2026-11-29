@@ -56,14 +56,14 @@ data class LockCustomState(
     val clockScaleX: Float = 1.0f,
     val clockScaleY: Float = 1.48f,
     val clockTopOffsetDp: Int = 28,
-    val clockThickness: Float = 0.65f,
+    val clockThickness: Float = 0.42f,
     val clockGlassStyle: String = "waterdrop_frosted",
     val clockFontIndex: Int = 0,
     val clockColorArgb: Long = 0xFFFFFFFFL,
-    val clockOpacity: Float = 0.72f,
+    val clockOpacity: Float = 0.42f,
     val clockGlassMode: Boolean = true,
-    val clockBorderWidth: Float = 3.2f,
-    val clockBorderGlow: Float = 0.72f,
+    val clockBorderWidth: Float = 1.35f,
+    val clockBorderGlow: Float = 0.48f,
     val depthEffectEnabled: Boolean = true,
     val depthSensitivity: Float = 0.55f,
     val depthHeightFraction: Float = 0.42f,
@@ -90,7 +90,9 @@ data class LockCustomState(
     val showAppLabels: Boolean = true,
     val animationSpeed: Float = 1.0f,
     val widgetTintArgb: Long = 0L,
-    val wallpaperVersion: Int = 0
+    val wallpaperVersion: Int = 0,
+    val lockWallpaperVersion: Int = 0,
+    val homeWallpaperVersion: Int = 0
 )
 
 object LauncherPrefs {
@@ -103,14 +105,14 @@ object LauncherPrefs {
             clockScaleX = p.getFloat("clockScaleX", 1.0f),
             clockScaleY = p.getFloat("clockScaleY", 1.48f),
             clockTopOffsetDp = p.getInt("clockTopOffsetDp", 28),
-            clockThickness = p.getFloat("clockThickness", 0.65f),
+            clockThickness = p.getFloat("clockThickness", 0.42f),
             clockGlassStyle = p.getString("clockGlassStyle", "waterdrop_frosted") ?: "waterdrop_frosted",
             clockFontIndex = p.getInt("clockFontIndex", 0),
             clockColorArgb = p.getLong("clockColorArgb", 0xFFFFFFFFL),
-            clockOpacity = p.getFloat("clockOpacity", 0.72f),
+            clockOpacity = p.getFloat("clockOpacity", 0.42f),
             clockGlassMode = p.getBoolean("clockGlassMode", true),
-            clockBorderWidth = p.getFloat("clockBorderWidth", 3.2f),
-            clockBorderGlow = p.getFloat("clockBorderGlow", 0.72f),
+            clockBorderWidth = p.getFloat("clockBorderWidth", 1.35f),
+            clockBorderGlow = p.getFloat("clockBorderGlow", 0.48f),
             depthEffectEnabled = p.getBoolean("depthEffectEnabled", true),
             depthSensitivity = p.getFloat("depthSensitivity", 0.55f),
             depthHeightFraction = p.getFloat("depthHeightFraction", 0.42f),
@@ -137,7 +139,9 @@ object LauncherPrefs {
             showAppLabels = p.getBoolean("showAppLabels", true),
             animationSpeed = p.getFloat("animationSpeed", 1.0f),
             widgetTintArgb = p.getLong("widgetTintArgb", 0L),
-            wallpaperVersion = p.getInt("wallpaperVersion", 0)
+            wallpaperVersion = p.getInt("wallpaperVersion", 0),
+            lockWallpaperVersion = p.getInt("lockWallpaperVersion", 0),
+            homeWallpaperVersion = p.getInt("homeWallpaperVersion", 0)
         )
     }
 
@@ -182,6 +186,8 @@ object LauncherPrefs {
             .putFloat("animationSpeed", s.animationSpeed)
             .putLong("widgetTintArgb", s.widgetTintArgb)
             .putInt("wallpaperVersion", s.wallpaperVersion)
+            .putInt("lockWallpaperVersion", s.lockWallpaperVersion)
+            .putInt("homeWallpaperVersion", s.homeWallpaperVersion)
             .apply()
     }
 }

@@ -44,6 +44,7 @@ fun LauncherSettingsScreen(
     lockState: LockCustomState,
     depthSubjectBitmap: ImageBitmap? = null,
     onUpdateLockState: (LockCustomState) -> Unit,
+    onRequestPickWallpaper: (WallpaperTarget) -> Unit = {},
     onOpenLockScreen: () -> Unit,
     onOpenControlCenter: () -> Unit,
     onClose: () -> Unit
@@ -66,7 +67,7 @@ fun LauncherSettingsScreen(
 
     val cutoutPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null && WallpaperStore.saveCustomDepthCutout(context, uri)) {
-            onUpdateLockState(lockState.copy(depthEffectEnabled = true, wallpaperVersion = lockState.wallpaperVersion + 1))
+            onUpdateLockState(lockState.copy(depthEffectEnabled = true, lockWallpaperVersion = lockState.lockWallpaperVersion + 1))
         }
     }
 
@@ -138,9 +139,10 @@ fun LauncherSettingsScreen(
                                 .clip(RoundedCornerShape(24.dp))
                                 .border(2.dp, Color.White.copy(alpha = 0.32f), RoundedCornerShape(24.dp))
                         ) {
-                            if (backdrop.wallpaper != null) {
+                            val miniLockWall = backdrop.lockWallpaper ?: backdrop.wallpaper
+                            if (miniLockWall != null) {
                                 Image(
-                                    bitmap = backdrop.wallpaper, contentDescription = null,
+                                    bitmap = miniLockWall, contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize().blur(previewBgBlurDp.dp)
                                 )
@@ -317,18 +319,24 @@ fun LauncherSettingsScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
-                        modifier = Modifier.weight(1.25f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF0A84FF)).clickable { wallpaperPicker.launch("image/*") }.padding(vertical = 11.dp),
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF0A84FF)).clickable { onRequestPickWallpaper(WallpaperTarget.LOCK) }.padding(vertical = 11.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(if (hasWall) "Change Blur/Depth Wallpaper" else "Pick Wallpaper (Blur + Depth)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Lock Wallpaper", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     Box(
-                        modifier = Modifier.weight(0.75f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF232732)).clickable { cutoutPicker.launch("image/*") }.padding(vertical = 11.dp),
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF34C759)).clickable { onRequestPickWallpaper(WallpaperTarget.HOME) }.padding(vertical = 11.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("PNG Cutout", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Home Wallpaper", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Box(
+                        modifier = Modifier.weight(0.8f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF232732)).clickable { cutoutPicker.launch("image/*") }.padding(vertical = 11.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("PNG Cutout", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
 
@@ -352,7 +360,7 @@ fun LauncherSettingsScreen(
                             Slider(lockState.clockThickness, { previewMode = "lock"; onUpdateLockState(lockState.copy(clockThickness = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
 
                             Text("Watch Border Width (Kinari): " + "%.1f".format(lockState.clockBorderWidth), color = Color(0xFF64D2FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Slider(lockState.clockBorderWidth, { previewMode = "lock"; onUpdateLockState(lockState.copy(clockBorderWidth = it.coerceIn(0f, 10f))) }, valueRange = 0f..10f)
+                            Slider(lockState.clockBorderWidth, { previewMode = "lock"; onUpdateLockState(lockState.copy(clockBorderWidth = it.coerceIn(0f, 4.5f))) }, valueRange = 0f..4.5f)
 
                             Text("Watch Border Glow (Kinari Glow): " + (lockState.clockBorderGlow * 100).toInt().toString() + "%", color = Color(0xFF64D2FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Slider(lockState.clockBorderGlow, { previewMode = "lock"; onUpdateLockState(lockState.copy(clockBorderGlow = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
