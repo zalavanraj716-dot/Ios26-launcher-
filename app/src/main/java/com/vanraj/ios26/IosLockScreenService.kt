@@ -122,7 +122,7 @@ object LockScreenBus {
         onVisibilityStateChanged?.invoke()
     }
 
-    fun setOverlayActive(active: Boolean) {
+    fun markOverlayActive(active: Boolean) {
         overlayActive = active
         onVisibilityStateChanged?.invoke()
     }

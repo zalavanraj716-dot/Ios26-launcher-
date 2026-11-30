@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 class ControlCenterOverlayActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        LockScreenBus.setOverlayActive(true)
+        LockScreenBus.markOverlayActive(true)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         @Suppress("DEPRECATION")
@@ -62,7 +62,7 @@ class ControlCenterOverlayActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        LockScreenBus.setOverlayActive(false)
+        LockScreenBus.markOverlayActive(false)
         super.onDestroy()
     }
 }
