@@ -1,4 +1,5 @@
 package com.vanraj.ios26
+import kotlin.math.roundToInt
 
 import android.content.Intent
 import android.net.Uri
@@ -394,7 +395,22 @@ fun LauncherSettingsScreen(
                                 }
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                                                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                                                                                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Show Lock Notifications Widget", color = Color(0xFF64D2FF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Switch(lockState.showLockNotifWidget, { onUpdateLockState(lockState.copy(showLockNotifWidget = it)) })
+                            }
+                            Box(
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF30D158))
+                                    .clickable {
+                                        onUpdateLockState(lockState.copy(showLockNotifWidget = true))
+                                        LockNotificationStore.sendTestNotification(context)
+                                        LockNotificationStore.requestRefresh(context)
+                                    }.padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("Send Test Notification to Lock Screen", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text("Hide Notification Words (Privacy)", color = Color(0xFFFFD60A), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 Switch(lockState.hideLockNotifContent, { onUpdateLockState(lockState.copy(hideLockNotifContent = it)) })
                             }
@@ -534,7 +550,30 @@ fun LauncherSettingsScreen(
                         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Home Screen Icon Size: " + lockState.iconSizeDp.toInt().toString() + "dp", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
                             Slider(lockState.iconSizeDp, { previewMode = "icons"; onUpdateLockState(lockState.copy(iconSizeDp = it.coerceIn(32f, 84f))) }, valueRange = 32f..84f)
-                                                        Text("Folder Inside Icon Size: " + lockState.folderIconSizeDp.toInt().toString() + "dp", color = Color(0xFF64D2FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                                                    Text("Home Screen App Grid: " + lockState.homeGridCols.toString() + " x " + lockState.homeGridRows.toString(), color = Color(0xFFFFD60A), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(3 to 4, 4 to 5, 4 to 6, 4 to 7, 5 to 6, 5 to 7, 5 to 8, 6 to 8).forEach { (c, r) ->
+                                    val sel = lockState.homeGridCols == c && lockState.homeGridRows == r
+                                    Box(
+                                        modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                                            .background(if (sel) Color(0xFF0A84FF) else Color.White.copy(0.16f))
+                                            .clickable {
+                                                previewMode = "icons"
+                                                onUpdateLockState(lockState.copy(homeGridCols = c, homeGridRows = r))
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("${c}x${r}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                            Text("Grid Columns (Aada): " + lockState.homeGridCols.toString(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Slider(lockState.homeGridCols.toFloat(), { previewMode = "icons"; onUpdateLockState(lockState.copy(homeGridCols = it.roundToInt().coerceIn(3, 6))) }, valueRange = 3f..6f, steps = 2)
+                            Text("Grid Rows (Ubha): " + lockState.homeGridRows.toString(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Slider(lockState.homeGridRows.toFloat(), { previewMode = "icons"; onUpdateLockState(lockState.copy(homeGridRows = it.roundToInt().coerceIn(4, 8))) }, valueRange = 4f..8f, steps = 3)
+
+                            Text("Folder Inside Icon Size: " + lockState.folderIconSizeDp.toInt().toString() + "dp", color = Color(0xFF64D2FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Slider(lockState.folderIconSizeDp, { previewMode = "icons"; onUpdateLockState(lockState.copy(folderIconSizeDp = it.coerceIn(32f, 82f))) }, valueRange = 32f..82f)
                             Text("App Library Icon Size: " + lockState.appLibraryIconSizeDp.toInt().toString() + "dp", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
                             Slider(lockState.appLibraryIconSizeDp, { previewMode = "icons"; onUpdateLockState(lockState.copy(appLibraryIconSizeDp = it.coerceIn(28f, 68f))) }, valueRange = 28f..68f)

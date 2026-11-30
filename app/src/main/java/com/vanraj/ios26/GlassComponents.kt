@@ -121,7 +121,10 @@ data class LockCustomState(
     val liquidInnerGlow: Float = 0.65f,
     val swipeSensitivity: Float = 1.45f,
     val hideLockNotifContent: Boolean = true,
-    val globalCcOverlayEnabled: Boolean = true
+    val globalCcOverlayEnabled: Boolean = true,
+    val showLockNotifWidget: Boolean = true,
+    val homeGridCols: Int = 4,
+    val homeGridRows: Int = 5
 )
 
 object LauncherPrefs {
@@ -184,7 +187,10 @@ object LauncherPrefs {
             liquidInnerGlow = p.getFloat("liquidInnerGlow", 0.65f),
             swipeSensitivity = p.getFloat("swipeSensitivity", 1.45f),
             hideLockNotifContent = p.getBoolean("hideLockNotifContent", true),
-            globalCcOverlayEnabled = p.getBoolean("globalCcOverlayEnabled", true)
+            globalCcOverlayEnabled = p.getBoolean("globalCcOverlayEnabled", true),
+            showLockNotifWidget = p.getBoolean("showLockNotifWidget", true),
+            homeGridCols = p.getInt("homeGridCols", 4).coerceIn(3, 6),
+            homeGridRows = p.getInt("homeGridRows", 5).coerceIn(4, 8)
         )
     }
 
@@ -245,6 +251,9 @@ object LauncherPrefs {
             .putFloat("swipeSensitivity", s.swipeSensitivity)
             .putBoolean("hideLockNotifContent", s.hideLockNotifContent)
             .putBoolean("globalCcOverlayEnabled", s.globalCcOverlayEnabled)
+            .putBoolean("showLockNotifWidget", s.showLockNotifWidget)
+            .putInt("homeGridCols", s.homeGridCols.coerceIn(3, 6))
+            .putInt("homeGridRows", s.homeGridRows.coerceIn(4, 8))
             .apply()
     }
 }

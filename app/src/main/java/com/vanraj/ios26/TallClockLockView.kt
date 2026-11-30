@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.MediaStore
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -284,6 +285,7 @@ fun TallClockLockView(
     }
 
     LaunchedEffect(Unit) {
+        LockNotificationStore.requestRefresh(context)
         while (true) {
             nowMillis = System.currentTimeMillis()
             batteryPct = readBatteryLevel(context)
@@ -540,70 +542,172 @@ fun TallClockLockView(
                             }
                         }
 
-                        if (!customizing && liveNotifications.isNotEmpty()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 260.dp)
-                                    .verticalScroll(rememberScrollState())
-                                    .graphicsLayer { translationY = smoothOffsetY * 1.12f; alpha = topElementsAlpha },
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                liveNotifications.forEach { notif ->
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .liquidTouchRubberBand(1.20f)
-                                            .waterdropGlass(
-                                                cornerRadius = 22.dp,
-                                                fillAlpha = (lockState.glassAlpha + 0.04f).coerceIn(0.14f, 0.42f),
-                                                borderAlpha = (lockState.borderAlpha + 0.10f).coerceAtMost(0.90f),
-                                                waterdropIntensity = lockState.waterdropIntensity,
-                                                refraction = lockState.waterdropRefraction,
-                                                backdropBitmap = lockClockBlurredBitmap
-                                            )
-                                            .clickable {
-                                                performUnifiedUnlock {
-                                                    runCatching {
-                                                        if (notif.contentIntent != null) notif.contentIntent.send()
-                                                        else context.packageManager.getLaunchIntentForPackage(notif.pkg)?.let {
-                                                            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                            context.startActivity(it)
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                        val hasNotifPerm = remember(nowMillis) { LockNotificationStore.isAccessGranted(context) }
+
+                        // ADDABLE / REMOVABLE LOCK SCREEN NOTIFICATIONS WIDGET
+                        if (customizing) {
+                            if (!lockState.showLockNotifWidget) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(54.dp)
+                                        .clip(RoundedCornerShape(22.dp))
+                                        .border(1.2.dp, Color.White.copy(0.65f), RoundedCornerShape(22.dp))
+                                        .background(Color.White.copy(0.10f))
+                                        .clickable { onUpdateLockState(lockState.copy(showLockNotifWidget = true)) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("+  ADD NOTIFICATIONS WIDGET", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                                }
+                                Spacer(Modifier.height(10.dp))
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .waterdropGlass(
+                                            cornerRadius = 22.dp,
+                                            fillAlpha = (lockState.glassAlpha + 0.05f).coerceIn(0.15f, 0.42f),
+                                            borderAlpha = (lockState.borderAlpha + 0.12f).coerceAtMost(0.92f),
+                                            waterdropIntensity = lockState.waterdropIntensity,
+                                            refraction = lockState.waterdropRefraction,
+                                            backdropBitmap = lockClockBlurredBitmap
+                                        )
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            if (notif.icon != null) {
-                                                Image(bitmap = notif.icon, contentDescription = notif.appName, contentScale = ContentScale.Crop, modifier = Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)))
-                                            } else {
-                                                Box(modifier = Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(Color(0xFF0A84FF)), contentAlignment = Alignment.Center) {
-                                                    Icon(Icons.Rounded.Notifications, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                                }
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Box(modifier = Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(Color(0xFF0A84FF)), contentAlignment = Alignment.Center) {
+                                                Icon(Icons.Rounded.Notifications, null, tint = Color.White, modifier = Modifier.size(18.dp))
                                             }
-                                            val showTitle = if (lockState.hideLockNotifContent) notif.appName else notif.title
-                                            val showBody = if (lockState.hideLockNotifContent) "New notification • Unlock to view" else notif.text
-                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                                    Text(text = showTitle, color = Color.White, fontSize = 13.sp, fontFamily = iosTextFont, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                                    Spacer(Modifier.width(6.dp))
-                                                    Text(notif.timeText, color = Color.White.copy(alpha = 0.72f), fontSize = 10.sp)
-                                                }
-                                                if (showBody.isNotEmpty()) {
-                                                    Text(text = showBody, color = Color.White.copy(alpha = 0.86f), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                                }
+                                            Column {
+                                                Text("Notifications Widget", color = Color.White, fontSize = 13.sp, fontFamily = iosTextFont, fontWeight = FontWeight.Bold)
+                                                Text(
+                                                    if (hasNotifPerm) "${liveNotifications.size} active • Tap Remove to hide" else "Tap Allow Access after Done",
+                                                    color = Color.White.copy(alpha = 0.80f),
+                                                    fontSize = 11.sp
+                                                )
                                             }
-                                            Box(
-                                                modifier = Modifier.size(22.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).clickable { LockNotificationStore.dismiss(notif.key) },
-                                                contentAlignment = Alignment.Center
-                                            ) { Text("X", color = Color.White.copy(alpha = 0.85f), fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(Color(0xFFFF453A))
+                                                .clickable { onUpdateLockState(lockState.copy(showLockNotifWidget = false)) }
+                                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text("- Remove", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
+                                Spacer(Modifier.height(10.dp))
                             }
-                            Spacer(Modifier.height(10.dp))
+                        } else if (lockState.showLockNotifWidget) {
+                            if (!hasNotifPerm) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .liquidTouchRubberBand(1.15f)
+                                        .graphicsLayer { translationY = smoothOffsetY * 1.12f; alpha = topElementsAlpha }
+                                        .waterdropGlass(
+                                            cornerRadius = 22.dp,
+                                            fillAlpha = (lockState.glassAlpha + 0.04f).coerceIn(0.14f, 0.42f),
+                                            borderAlpha = (lockState.borderAlpha + 0.10f).coerceAtMost(0.90f),
+                                            waterdropIntensity = lockState.waterdropIntensity,
+                                            refraction = lockState.waterdropRefraction,
+                                            backdropBitmap = lockClockBlurredBitmap
+                                        )
+                                        .clickable {
+                                            performUnifiedUnlock {
+                                                runCatching {
+                                                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                                }
+                                            }
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Box(modifier = Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(Color(0xFFFF9500)), contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Rounded.Notifications, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Notifications Widget", color = Color.White, fontSize = 13.sp, fontFamily = iosTextFont, fontWeight = FontWeight.Bold)
+                                            Text("Tap here to Allow Notification Access", color = Color(0xFFFFD60A), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(10.dp))
+                            } else if (liveNotifications.isNotEmpty()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 260.dp)
+                                        .verticalScroll(rememberScrollState())
+                                        .graphicsLayer { translationY = smoothOffsetY * 1.12f; alpha = topElementsAlpha },
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    liveNotifications.forEach { notif ->
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .liquidTouchRubberBand(1.20f)
+                                                .waterdropGlass(
+                                                    cornerRadius = 22.dp,
+                                                    fillAlpha = (lockState.glassAlpha + 0.04f).coerceIn(0.14f, 0.42f),
+                                                    borderAlpha = (lockState.borderAlpha + 0.10f).coerceAtMost(0.90f),
+                                                    waterdropIntensity = lockState.waterdropIntensity,
+                                                    refraction = lockState.waterdropRefraction,
+                                                    backdropBitmap = lockClockBlurredBitmap
+                                                )
+                                                .clickable {
+                                                    performUnifiedUnlock {
+                                                        runCatching {
+                                                            if (notif.contentIntent != null) notif.contentIntent.send()
+                                                            else if (notif.pkg != context.packageName) {
+                                                                context.packageManager.getLaunchIntentForPackage(notif.pkg)?.let {
+                                                                    it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                                    context.startActivity(it)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                        ) {
+                                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                if (notif.icon != null) {
+                                                    Image(bitmap = notif.icon, contentDescription = notif.appName, contentScale = ContentScale.Crop, modifier = Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)))
+                                                } else {
+                                                    Box(modifier = Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(Color(0xFF0A84FF)), contentAlignment = Alignment.Center) {
+                                                        Icon(Icons.Rounded.Notifications, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                                    }
+                                                }
+                                                val showTitle = if (lockState.hideLockNotifContent) notif.appName else notif.title
+                                                val showBody = if (lockState.hideLockNotifContent) "New notification • Unlock to view" else notif.text
+                                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                                        Text(text = showTitle, color = Color.White, fontSize = 13.sp, fontFamily = iosTextFont, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                                        Spacer(Modifier.width(6.dp))
+                                                        Text(notif.timeText, color = Color.White.copy(alpha = 0.72f), fontSize = 10.sp)
+                                                    }
+                                                    if (showBody.isNotEmpty()) {
+                                                        Text(text = showBody, color = Color.White.copy(alpha = 0.86f), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                    }
+                                                }
+                                                Box(
+                                                    modifier = Modifier.size(22.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).clickable { LockNotificationStore.dismiss(notif.key) },
+                                                    contentAlignment = Alignment.Center
+                                                ) { Text("X", color = Color.White.copy(alpha = 0.85f), fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                                            }
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(10.dp))
+                            }
                         }
 
                         Column(

@@ -1,4 +1,6 @@
 package com.vanraj.ios26
+import android.service.notification.NotificationListenerService
+import android.content.ComponentName
 
 import android.app.Activity
 import android.app.KeyguardManager
@@ -47,31 +49,73 @@ data class LockNotificationItem(
 )
 
 object LockNotificationStore {
+    private val uiHandler = Handler(Looper.getMainLooper())
     val notifications = mutableStateListOf<LockNotificationItem>()
     val listenerConnected = mutableStateOf(false)
     var onDismissKey: ((String) -> Unit)? = null
+    var onRefreshRequested: (() -> Unit)? = null
+
+    fun isAccessGranted(context: Context): Boolean = runCatching {
+        val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners").orEmpty()
+        enabled.contains(context.packageName)
+    }.getOrDefault(false)
+
+    fun requestRefresh(context: Context) {
+        if (onRefreshRequested != null) {
+            runCatching { onRefreshRequested?.invoke() }
+        } else if (isAccessGranted(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching {
+                NotificationListenerService.requestRebind(
+                    ComponentName(context.applicationContext, IosMediaListenerService::class.java)
+                )
+            }
+        }
+    }
+
+    fun sendTestNotification(context: Context) {
+        val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+        val item = LockNotificationItem(
+            key = "ios26_local_test_${System.currentTimeMillis()}",
+            pkg = context.packageName,
+            appName = "Messages",
+            title = "Test Notification",
+            text = "Lock Screen Notification Widget is working!",
+            timeText = fmt.format(Date()),
+            postTime = System.currentTimeMillis(),
+            icon = null,
+            contentIntent = null
+        )
+        uiHandler.post {
+            notifications.removeAll { it.key.startsWith("ios26_local_test_") }
+            notifications.add(0, item)
+        }
+    }
 
     fun syncFromService(context: Context, active: Array<StatusBarNotification>?) {
-        listenerConnected.value = true
         val pm = context.packageManager
         val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+        val seen = HashSet<String>()
         val items = (active ?: emptyArray())
-            .filter { sbn ->
-                val n = sbn.notification ?: return@filter false
-                if (sbn.packageName == context.packageName) return@filter false
-                if (sbn.isOngoing || (n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return@filter false
-                val ex = n.extras
-                val title = ex?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
-                val body = (ex?.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex?.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty().trim()
-                title.isNotEmpty() || body.isNotEmpty()
-            }
             .sortedByDescending { it.postTime }
-            .take(6)
-            .map { sbn ->
-                val n = sbn.notification
+            .mapNotNull { sbn ->
+                val n = sbn.notification ?: return@mapNotNull null
+                if (sbn.packageName == context.packageName && sbn.tag != "ios26_test") return@mapNotNull null
+                if (sbn.isOngoing && (n.flags and Notification.FLAG_FOREGROUND_SERVICE) != 0) return@mapNotNull null
                 val ex = n.extras
                 val title = ex?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
-                val body = (ex?.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex?.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty().trim()
+                val textLines = ex?.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+                val lastLine = textLines?.lastOrNull()?.toString().orEmpty().trim()
+                val subText = ex?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty().trim()
+                val body = (ex?.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex?.getCharSequence(Notification.EXTRA_TEXT))
+                    ?.toString().orEmpty().trim()
+                    .ifEmpty { lastLine }
+                    .ifEmpty { subText }
+                    .ifEmpty { n.tickerText?.toString().orEmpty().trim() }
+                if (title.isEmpty() && body.isEmpty()) return@mapNotNull null
+
+                val dedupKey = "${sbn.packageName}|$title|$body"
+                if (!seen.add(dedupKey)) return@mapNotNull null
+
                 val appName = runCatching {
                     val ai = pm.getApplicationInfo(sbn.packageName, 0)
                     pm.getApplicationLabel(ai).toString()
@@ -84,6 +128,7 @@ object LockNotificationStore {
                     d.draw(cv)
                     bmp.asImageBitmap()
                 }.getOrNull()
+
                 LockNotificationItem(
                     key = sbn.key,
                     pkg = sbn.packageName,
@@ -96,14 +141,26 @@ object LockNotificationStore {
                     contentIntent = n.contentIntent
                 )
             }
+            .take(8)
 
-        notifications.clear()
-        notifications.addAll(items)
+        uiHandler.post {
+            listenerConnected.value = true
+            val localTests = notifications.filter { it.key.startsWith("ios26_local_test_") }
+            notifications.clear()
+            notifications.addAll(items)
+            if (items.isEmpty() && localTests.isNotEmpty()) {
+                notifications.addAll(localTests)
+            }
+        }
     }
 
     fun dismiss(key: String) {
-        notifications.removeAll { it.key == key }
-        onDismissKey?.invoke(key)
+        uiHandler.post {
+            notifications.removeAll { it.key == key }
+        }
+        if (!key.startsWith("ios26_local_test_")) {
+            onDismissKey?.invoke(key)
+        }
     }
 }
 

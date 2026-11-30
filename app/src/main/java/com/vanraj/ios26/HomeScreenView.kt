@@ -176,13 +176,16 @@ fun HomeScreenView(
     val dockApps = remember(nonFolderApps) { nonFolderApps.take(4) }
     val gridApps = remember(nonFolderApps) { nonFolderApps.drop(4) }
 
+    val gridCols = lockState.homeGridCols.coerceIn(3, 6)
+    val gridRows = lockState.homeGridRows.coerceIn(4, 8)
+    val pageCapacity = (gridCols * gridRows).coerceAtLeast(12)
     val p1PrefixCount = 1 + folders.size // Glass tile + Folders on Page 1
-    val p1Cap = (20 - p1PrefixCount).coerceAtLeast(4)
-    val homePages = remember(gridApps, p1Cap) {
+    val p1Cap = (pageCapacity - p1PrefixCount).coerceAtLeast(gridCols)
+    val homePages = remember(gridApps, p1Cap, pageCapacity) {
         if (gridApps.isEmpty()) listOf(emptyList())
         else {
             val first = gridApps.take(p1Cap)
-            val rest = gridApps.drop(p1Cap).chunked(20)
+            val rest = gridApps.drop(p1Cap).chunked(pageCapacity)
             listOf(first) + rest
         }
     }
@@ -231,7 +234,7 @@ fun HomeScreenView(
         val targetHomePage = (curHomePage + pageDelta).coerceIn(0, homePages.lastIndex)
         if (targetHomePage == curHomePage) return
         val targetIdx = if (targetHomePage == 0) (p1Cap - 1).coerceAtMost(gridApps.lastIndex)
-        else (p1Cap + (targetHomePage - 1) * 20).coerceIn(0, gridApps.lastIndex)
+        else (p1Cap + (targetHomePage - 1) * pageCapacity).coerceIn(0, gridApps.lastIndex)
         moveGridAppToIndex(pkg, targetIdx)
         scope.launch { pagerState.animateScrollToPage(targetHomePage + 1) }
     }
@@ -279,7 +282,7 @@ fun HomeScreenView(
             }
         }
         val curHomePage = (pagerState.currentPage - 1).coerceIn(0, homePages.lastIndex)
-        val insertIdx = if (curHomePage == 0) 0 else (p1Cap + (curHomePage - 1) * 20).coerceIn(0, gridApps.size)
+        val insertIdx = if (curHomePage == 0) 0 else (p1Cap + (curHomePage - 1) * pageCapacity).coerceIn(0, gridApps.size)
         val newGrid = gridApps.toMutableList().apply { add(insertIdx, item) }
         saveLayout(dockApps, newGrid, newFolders)
         if (newFolders.none { it.id == folderId }) {
@@ -320,14 +323,22 @@ fun HomeScreenView(
             .navigationBarsPadding()
     ) {
         val screenWidthPx = maxWidth.value * pxDensity
-        // Wider adjustable Home icon size (32dp .. 84dp) while still staying safe inside 4 columns!
-        val safeMaxIcon = ((maxWidth - 36.dp) / 4f).coerceIn(32.dp, 84.dp)
-        val iconSize = lockState.iconSizeDp.coerceIn(32f, 84f).dp.coerceAtMost(safeMaxIcon)
-        val dockIconSize = iconSize.coerceIn(34.dp, 68.dp)
+        val colSpacing = if (gridCols >= 5) 4.dp else 6.dp
+        val rowSpacing = when {
+            gridRows >= 7 -> 5.dp
+            gridRows == 6 -> 8.dp
+            else -> 12.dp
+        }
+        val labelReserve = if (lockState.showAppLabels) 17.dp else 4.dp
+        val safeMaxIconW = ((maxWidth - 28.dp - colSpacing * (gridCols - 1)) / gridCols.toFloat()).coerceIn(28.dp, 84.dp)
+        val safeMaxIconH = (((maxHeight - 168.dp) / gridRows.toFloat()) - labelReserve - rowSpacing).coerceIn(28.dp, 84.dp)
+        val safeMaxIcon = minOf(safeMaxIconW, safeMaxIconH)
+        val iconSize = lockState.iconSizeDp.coerceIn(28f, 84f).dp.coerceAtMost(safeMaxIcon)
+        val dockIconSize = lockState.iconSizeDp.coerceIn(34f, 68f).dp.coerceAtMost(((maxWidth - 68.dp) / 4f).coerceIn(34.dp, 68.dp))
         val folderInsideIconSize = lockState.folderIconSizeDp.coerceIn(32f, 82f).dp
         val appLibIconSize = lockState.appLibraryIconSizeDp.coerceIn(28f, 68f).dp.coerceAtMost(((maxWidth - 82.dp) / 4f).coerceIn(28.dp, 58.dp))
-        val cellWidthPx = ((maxWidth.value - 28f) / 4f) * pxDensity
-        val cellHeightPx = (iconSize.value + 32f) * pxDensity
+        val cellWidthPx = ((maxWidth.value - 28f) / gridCols.toFloat()) * pxDensity
+        val cellHeightPx = (iconSize.value + labelReserve.value + rowSpacing.value) * pxDensity
 
         Column(
             modifier = Modifier.fillMaxSize().padding(vertical = 6.dp),
@@ -407,10 +418,10 @@ fun HomeScreenView(
                             val homePageIdx = page - 1
                             val pageApps = homePages[homePageIdx]
                             LazyVerticalGrid(
-                                columns = GridCells.Fixed(4),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                columns = GridCells.Fixed(gridCols),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(rowSpacing),
+                                horizontalArrangement = Arrangement.spacedBy(colSpacing),
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 if (homePageIdx == 0) {
@@ -488,7 +499,7 @@ fun HomeScreenView(
                                         },
                                         onDragDropDelta = { dCol, dRow ->
                                             hoveredFolderId = null
-                                            val deltaSlots = dRow * 4 + dCol
+                                            val deltaSlots = dRow * gridCols + dCol
                                             if (deltaSlots != 0) moveGridAppToIndex(app.pkg, gridIdx + deltaSlots)
                                         }
                                     )
@@ -844,7 +855,7 @@ private fun FolderInsideAppTile(
             }
         }
         if (showLabel) {
-            Text(text = app.name, color = Color.White, fontSize = 11.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text(text = app.name, color = Color.White, fontSize = if (iconSize < 44.dp) 9.5.sp else 11.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -1032,7 +1043,7 @@ private fun MovableAppTileItem(
         }
         if (showLabel) {
             Text(
-                text = app.name, color = Color.White, fontSize = 11.sp, fontFamily = fontFamily,
+                text = app.name, color = Color.White, fontSize = if (iconSize < 44.dp) 9.5.sp else 11.sp, fontFamily = fontFamily,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
             )
         }
@@ -1061,7 +1072,7 @@ private fun GlassSettingsAppTile(iconSize: Dp, showLabel: Boolean, fontFamily: a
             }
         }
         if (showLabel) {
-            Text("Glass", color = Color.White, fontSize = 11.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text("Glass", color = Color.White, fontSize = if (iconSize < 44.dp) 9.5.sp else 11.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -1170,7 +1181,7 @@ private fun FolderGlassTile(
             }
         }
         if (lockState.showAppLabels) {
-            Text(folder.name, color = Color.White, fontSize = 11.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text(folder.name, color = Color.White, fontSize = if (iconSize < 44.dp) 9.5.sp else 11.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -1184,7 +1195,7 @@ private fun AppTileItem(app: HomeAppItem, iconSize: Dp, showLabel: Boolean, useI
     ) {
         IosAppIconView(app = app, size = iconSize, useIphoneIcons = useIphoneIcons)
         if (showLabel) {
-            Text(text = app.name, color = Color.White, fontSize = 11.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text(text = app.name, color = Color.White, fontSize = if (iconSize < 44.dp) 9.5.sp else 11.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
     }
 }
