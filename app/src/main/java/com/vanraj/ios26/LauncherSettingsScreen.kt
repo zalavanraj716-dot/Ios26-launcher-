@@ -394,7 +394,33 @@ fun LauncherSettingsScreen(
                                 }
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                                            Box(
+                                                                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Hide Notification Words (Privacy)", color = Color(0xFFFFD60A), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Switch(lockState.hideLockNotifContent, { onUpdateLockState(lockState.copy(hideLockNotifContent = it)) })
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Quick Center Over Any App (Top-Right)", color = Color(0xFF30D158), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Switch(lockState.globalCcOverlayEnabled, { enabled ->
+                                    onUpdateLockState(lockState.copy(globalCcOverlayEnabled = enabled))
+                                    if (enabled || lockState.enableRealLockScreen) IosLockScreenService.start(context)
+                                    else IosLockScreenService.stop(context)
+                                })
+                            }
+                            if (lockState.globalCcOverlayEnabled && !Settings.canDrawOverlays(context)) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFFF9500))
+                                        .clickable {
+                                            runCatching {
+                                                context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                            }
+                                        }.padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("Allow Overlay Permission (For Global Quick Center)", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            Box(
                                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF0A84FF))
                                     .clickable {
                                         runCatching {
@@ -529,6 +555,18 @@ fun LauncherSettingsScreen(
                     }
                     if (activeSection == "anim") {
                         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                        Text("Liquid Glass Distortion: " + lockState.liquidDistortionStrength.toInt().toString(), color = Color(0xFF64D2FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Slider(lockState.liquidDistortionStrength, { previewMode = "cc"; onUpdateLockState(lockState.copy(liquidDistortionStrength = it.coerceIn(0f, 100f))) }, valueRange = 0f..100f)
+
+                            Text("Liquid Noise Frequency: " + "%.3f".format(lockState.liquidNoiseFreq), color = Color(0xFF64D2FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Slider(lockState.liquidNoiseFreq, { previewMode = "cc"; onUpdateLockState(lockState.copy(liquidNoiseFreq = it.coerceIn(0.002f, 0.022f))) }, valueRange = 0.002f..0.022f)
+
+                            Text("Liquid Inner Rim Glow: " + (lockState.liquidInnerGlow * 100).toInt().toString() + "%", color = Color(0xFF64D2FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Slider(lockState.liquidInnerGlow, { previewMode = "cc"; onUpdateLockState(lockState.copy(liquidInnerGlow = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
+
+                            Text("All Swipe Sensitivity (Pages/CC/Lock): " + "%.2f".format(lockState.swipeSensitivity) + "x", color = Color(0xFFFFD60A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Slider(lockState.swipeSensitivity, { onUpdateLockState(lockState.copy(swipeSensitivity = it.coerceIn(0.5f, 2.5f))) }, valueRange = 0.5f..2.5f)
+
                             Text("Animation Speed: " + "%.1f".format(lockState.animationSpeed) + "x", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
                             Slider(lockState.animationSpeed, { onUpdateLockState(lockState.copy(animationSpeed = it.coerceIn(0.6f, 1.6f))) }, valueRange = 0.6f..1.6f)
                         }

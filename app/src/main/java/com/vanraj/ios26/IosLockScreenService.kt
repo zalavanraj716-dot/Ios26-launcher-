@@ -13,9 +13,17 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.provider.Settings
 import android.service.notification.StatusBarNotification
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +32,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 data class LockNotificationItem(
     val key: String,
@@ -102,40 +111,36 @@ object LockScreenBus {
     val lockTrigger = mutableIntStateOf(0)
     val unlockTrigger = mutableIntStateOf(0)
     val homeTrigger = mutableIntStateOf(0)
+    val settingsTrigger = mutableIntStateOf(0)
+
     @Volatile var activityForeground = false
+    @Volatile var overlayActive = false
+    @Volatile var onVisibilityStateChanged: (() -> Unit)? = null
 
-    fun armLockScreen() {
-        lockTrigger.intValue++
+    fun setLauncherForeground(fg: Boolean) {
+        activityForeground = fg
+        onVisibilityStateChanged?.invoke()
     }
 
-    fun dismissLockScreen() {
-        unlockTrigger.intValue++
+    fun setOverlayActive(active: Boolean) {
+        overlayActive = active
+        onVisibilityStateChanged?.invoke()
     }
 
-    fun goHome() {
-        homeTrigger.intValue++
-    }
+    fun armLockScreen() { lockTrigger.intValue++ }
+    fun dismissLockScreen() { unlockTrigger.intValue++ }
+    fun goHome() { homeTrigger.intValue++ }
+    fun openSettings() { settingsTrigger.intValue++ }
 }
 
-/**
- * Unifies this APK's iOS 26 Lock Screen with Samsung One UI's real Keyguard.
- * Swiping up triggers One UI's own password/fingerprint ONCE, then unlocks cleanly
- * so opening any app never re-prompts One UI lock screen!
- */
 fun requestSystemUnlock(context: Context, onUnlocked: () -> Unit) {
     val activity = context as? Activity
     val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
     if (activity != null && km != null && km.isKeyguardLocked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         km.requestDismissKeyguard(activity, object : KeyguardManager.KeyguardDismissCallback() {
-            override fun onDismissSucceeded() {
-                activity.runOnUiThread { onUnlocked() }
-            }
-            override fun onDismissCancelled() {
-                // Keep iOS 26 Lock Screen visible if user cancels One UI password prompt
-            }
-            override fun onDismissError() {
-                activity.runOnUiThread { onUnlocked() }
-            }
+            override fun onDismissSucceeded() { activity.runOnUiThread { onUnlocked() } }
+            override fun onDismissCancelled() {}
+            override fun onDismissError() { activity.runOnUiThread { onUnlocked() } }
         })
     } else {
         onUnlocked()
@@ -163,6 +168,10 @@ class IosLockScreenService : Service() {
         }
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var wm: WindowManager? = null
+    private var edgeView: View? = null
+
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent?) {
             val action = intent?.action ?: return
@@ -181,13 +190,12 @@ class IosLockScreenService : Service() {
                         putExtra("extra_show_lock", true)
                     }
                     if (!LockScreenBus.activityForeground) {
-                        if (!LockScreenBus.activityForeground) {
                         runCatching { context.startActivity(lockIntent) }
-                    }
                     }
                 }
                 Intent.ACTION_USER_PRESENT -> {
                     LockScreenBus.dismissLockScreen()
+                    refreshEdgeTrigger()
                 }
             }
         }
@@ -195,6 +203,7 @@ class IosLockScreenService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
         startForegroundSafe()
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -207,27 +216,134 @@ class IosLockScreenService : Service() {
                 registerReceiver(screenReceiver, filter)
             }
         }
+        LockScreenBus.onVisibilityStateChanged = { refreshEdgeTrigger() }
+        refreshEdgeTrigger()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        refreshEdgeTrigger()
+        return START_STICKY
+    }
+
+    private fun refreshEdgeTrigger() {
+        mainHandler.post {
+            val prefs = LauncherPrefs.load(this)
+            val canDraw = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
+            val shouldShow = prefs.globalCcOverlayEnabled && canDraw && !LockScreenBus.activityForeground && !LockScreenBus.overlayActive
+
+            if (!shouldShow) {
+                edgeView?.visibility = View.GONE
+                return@post
+            }
+
+            if (edgeView == null) {
+                attachTopRightEdgeStrip()
+            } else {
+                edgeView?.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun attachTopRightEdgeStrip() {
+        runCatching {
+            val dm = resources.displayMetrics
+            val stripW = (dm.widthPixels * 0.36f).toInt().coerceAtLeast(120)
+            val stripH = (26f * dm.density).toInt().coerceAtLeast(48)
+
+            val view = View(this)
+            var startX = 0f
+            var startY = 0f
+            var triggered = false
+
+            view.setOnTouchListener { _, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = ev.rawX
+                        startY = ev.rawY
+                        triggered = false
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (!triggered) {
+                            val prefs = LauncherPrefs.load(this)
+                            val sens = prefs.swipeSensitivity.coerceIn(0.5f, 2.5f)
+                            val downThresh = (28f / sens).coerceIn(10f, 48f) * dm.density
+                            val dx = ev.rawX - startX
+                            val dy = ev.rawY - startY
+                            if (dy > downThresh && dy > abs(dx) * 1.10f) {
+                                triggered = true
+                                launchGlobalControlCenter()
+                            }
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        triggered = false
+                        true
+                    }
+                    else -> false
+                }
+            }
+
+            val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            }
+
+            val lp = WindowManager.LayoutParams(
+                stripW,
+                stripH,
+                overlayType,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.END
+                x = 0
+                y = 0
+            }
+
+            wm?.addView(view, lp)
+            edgeView = view
+        }
+    }
+
+    private fun launchGlobalControlCenter() {
+        runCatching {
+            val intent = Intent(this, ControlCenterOverlayActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_NO_ANIMATION
+                )
+            }
+            startActivity(intent)
+        }
     }
 
     private fun startForegroundSafe() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(NotificationManager::class.java)
-            val ch = NotificationChannel(CHANNEL_ID, "iOS 26 Lock Screen", NotificationManager.IMPORTANCE_MIN).apply {
+            val ch = NotificationChannel(CHANNEL_ID, "iOS 26 Lock Screen & Quick Center", NotificationManager.IMPORTANCE_MIN).apply {
                 setShowBadge(false)
             }
             nm?.createNotificationChannel(ch)
         }
         val notif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle("iOS 26 Lock Screen Active")
-                .setContentText("Unified with One UI Password & Fingerprint")
+                .setContentTitle("iOS 26 Active")
+                .setContentText("Lock Screen & Global Quick Center ready")
                 .setSmallIcon(android.R.drawable.ic_lock_lock)
                 .setOngoing(true)
                 .build()
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
-                .setContentTitle("iOS 26 Lock Screen Active")
+                .setContentTitle("iOS 26 Active")
                 .setSmallIcon(android.R.drawable.ic_lock_lock)
                 .setOngoing(true)
                 .build()
@@ -241,9 +357,12 @@ class IosLockScreenService : Service() {
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
-
     override fun onDestroy() {
+        LockScreenBus.onVisibilityStateChanged = null
+        mainHandler.post {
+            edgeView?.let { v -> runCatching { wm?.removeView(v) } }
+            edgeView = null
+        }
         runCatching { unregisterReceiver(screenReceiver) }
         super.onDestroy()
     }

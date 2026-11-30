@@ -115,7 +115,13 @@ data class LockCustomState(
     val clockBehindBlurDp: Float = 18f,
     val appOrderCsv: String = "",
     val folderIconSizeDp: Float = 56f,
-    val foldersData: String = ""
+    val foldersData: String = "",
+    val liquidDistortionStrength: Float = 34f,
+    val liquidNoiseFreq: Float = 0.008f,
+    val liquidInnerGlow: Float = 0.65f,
+    val swipeSensitivity: Float = 1.45f,
+    val hideLockNotifContent: Boolean = true,
+    val globalCcOverlayEnabled: Boolean = true
 )
 
 object LauncherPrefs {
@@ -172,7 +178,13 @@ object LauncherPrefs {
             clockBehindBlurDp = p.getFloat("clockBehindBlurDp", 18f),
             appOrderCsv = p.getString("appOrderCsv", "") ?: "",
             folderIconSizeDp = p.getFloat("folderIconSizeDp", 56f),
-            foldersData = p.getString("foldersData", "") ?: ""
+            foldersData = p.getString("foldersData", "") ?: "",
+            liquidDistortionStrength = p.getFloat("liquidDistortionStrength", 34f),
+            liquidNoiseFreq = p.getFloat("liquidNoiseFreq", 0.008f),
+            liquidInnerGlow = p.getFloat("liquidInnerGlow", 0.65f),
+            swipeSensitivity = p.getFloat("swipeSensitivity", 1.45f),
+            hideLockNotifContent = p.getBoolean("hideLockNotifContent", true),
+            globalCcOverlayEnabled = p.getBoolean("globalCcOverlayEnabled", true)
         )
     }
 
@@ -227,6 +239,12 @@ object LauncherPrefs {
             .putString("appOrderCsv", s.appOrderCsv)
             .putFloat("folderIconSizeDp", s.folderIconSizeDp)
             .putString("foldersData", s.foldersData)
+            .putFloat("liquidDistortionStrength", s.liquidDistortionStrength)
+            .putFloat("liquidNoiseFreq", s.liquidNoiseFreq)
+            .putFloat("liquidInnerGlow", s.liquidInnerGlow)
+            .putFloat("swipeSensitivity", s.swipeSensitivity)
+            .putBoolean("hideLockNotifContent", s.hideLockNotifContent)
+            .putBoolean("globalCcOverlayEnabled", s.globalCcOverlayEnabled)
             .apply()
     }
 }

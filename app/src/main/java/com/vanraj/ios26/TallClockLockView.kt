@@ -254,7 +254,7 @@ fun TallClockLockView(
         }
     }
 
-    val unlockThresholdPx = 110f * pxDensity
+    val unlockThresholdPx = (108f / lockState.swipeSensitivity.coerceIn(0.5f, 2.5f)).coerceIn(42f, 155f) * pxDensity
     val smoothOffsetY by animateFloatAsState(
         targetValue = dragOffsetY,
         animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow * lockState.animationSpeed),
@@ -583,14 +583,16 @@ fun TallClockLockView(
                                                     Icon(Icons.Rounded.Notifications, null, tint = Color.White, modifier = Modifier.size(18.dp))
                                                 }
                                             }
+                                            val showTitle = if (lockState.hideLockNotifContent) notif.appName else notif.title
+                                            val showBody = if (lockState.hideLockNotifContent) "New notification • Unlock to view" else notif.text
                                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                                    Text(text = notif.title, color = Color.White, fontSize = 13.sp, fontFamily = iosTextFont, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                                    Text(text = showTitle, color = Color.White, fontSize = 13.sp, fontFamily = iosTextFont, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                                     Spacer(Modifier.width(6.dp))
                                                     Text(notif.timeText, color = Color.White.copy(alpha = 0.72f), fontSize = 10.sp)
                                                 }
-                                                if (notif.text.isNotEmpty()) {
-                                                    Text(text = notif.text, color = Color.White.copy(alpha = 0.88f), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                if (showBody.isNotEmpty()) {
+                                                    Text(text = showBody, color = Color.White.copy(alpha = 0.86f), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                                 }
                                             }
                                             Box(

@@ -75,8 +75,24 @@ class MainActivity : ComponentActivity() {
         window.setBackgroundDrawableResource(android.R.color.transparent)
 
         val prefs = LauncherPrefs.load(this)
-        if (prefs.enableRealLockScreen) {
+        if (prefs.enableRealLockScreen || prefs.globalCcOverlayEnabled) {
             runCatching { IosLockScreenService.start(this) }
+        }
+        addOnNewIntentListener { newIntent ->
+            setIntent(newIntent)
+            when {
+                newIntent.getBooleanExtra("extra_show_lock", false) -> {
+                    newIntent.removeExtra("extra_show_lock")
+                    LockScreenBus.armLockScreen()
+                }
+                newIntent.getBooleanExtra("extra_open_settings", false) -> {
+                    newIntent.removeExtra("extra_open_settings")
+                    LockScreenBus.openSettings()
+                }
+                newIntent.action == Intent.ACTION_MAIN && newIntent.hasCategory(Intent.CATEGORY_HOME) -> {
+                    LockScreenBus.goHome()
+                }
+            }
         }
 
         val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
@@ -89,7 +105,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        LockScreenBus.activityForeground = true
+        LockScreenBus.setLauncherForeground(true)
         val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         if (km?.isKeyguardLocked != true && intent?.getBooleanExtra("extra_show_lock", false) != true) {
             // Never stay stuck locked after system unlock when returning to Home
@@ -98,7 +114,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        LockScreenBus.activityForeground = false
+        LockScreenBus.setLauncherForeground(false)
         super.onPause()
     }
 }
@@ -129,6 +145,14 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
         }
     }
 
+    val settingsBusTick = LockScreenBus.settingsTrigger.intValue
+    LaunchedEffect(settingsBusTick) {
+        if (settingsBusTick > 0) {
+            showLock = false
+            showSettings = true
+        }
+    }
+
     val unlockBusTick = LockScreenBus.unlockTrigger.intValue
     LaunchedEffect(unlockBusTick) {
         if (unlockBusTick > 0) {
@@ -138,7 +162,8 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
 
     val ccAnim = remember { Animatable(0f) }
     val ccOverscroll = remember { Animatable(0f) }
-    val openDistPx = with(density) { 270.dp.toPx() }
+    val swipeSens = lockState.swipeSensitivity.coerceIn(0.5f, 2.5f)
+    val openDistPx = with(density) { (230.dp / swipeSens).coerceIn(85.dp, 300.dp).toPx() }
 
     val homeBusTick = LockScreenBus.homeTrigger.intValue
     LaunchedEffect(homeBusTick) {
@@ -354,6 +379,9 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
         LocalWaterdropIntensity provides lockState.waterdropIntensity,
         LocalWaterdropRefraction provides lockState.waterdropRefraction,
         LocalWaterdropStrength provides lockState.waterdropStrength,
+        LocalLiquidDistortion provides lockState.liquidDistortionStrength,
+        LocalLiquidNoiseFreq provides lockState.liquidNoiseFreq,
+        LocalLiquidInnerGlow provides lockState.liquidInnerGlow,
         LocalWidgetBlurDp provides lockState.widgetBlurDp,
         LocalBackdropBlur provides backdropData
     ) {
@@ -419,10 +447,10 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
                                     scaleY = s
                                 }
                             }
-                            .pointerInput(homeOverlayOrWidgetOpen, openDistPx) {
+                            .pointerInput(homeOverlayOrWidgetOpen, openDistPx, swipeSens) {
                                 if (homeOverlayOrWidgetOpen) return@pointerInput
                                 val topZonePx = 175.dp.toPx()
-                                val triggerPx = 38.dp.toPx()
+                                val triggerPx = (34.dp / swipeSens).coerceIn(12.dp, 46.dp).toPx()
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                                     if (ccAnim.value > 0.05f) return@awaitEachGesture
@@ -438,7 +466,7 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
                                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                         if (!change.pressed) {
                                             if (draggingCc) {
-                                                val shouldOpen = ccAnim.value > 0.24f
+                                                val shouldOpen = ccAnim.value > (0.24f / swipeSens).coerceIn(0.08f, 0.34f)
                                                 scope.launch { ccOverscroll.animateTo(0f, spring(0.58f, Spring.StiffnessMediumLow)) }
                                                 scope.launch { ccAnim.animateTo(if (shouldOpen) 1f else 0f, spring(0.82f, Spring.StiffnessMediumLow)) }
                                             }
@@ -448,7 +476,7 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
                                         val dy = change.position.y - startY
                                         if (!draggingCc) {
                                             if (abs(dx) > 24f && abs(dx) > abs(dy)) break
-                                            if (isRightCcZone && dy > 14f && dy > abs(dx) * 1.15f) {
+                                            if (isRightCcZone && dy > (12f / swipeSens).coerceIn(5f, 20f) && dy > abs(dx) * 1.12f) {
                                                 draggingCc = true
                                             } else if (!isRightCcZone && dy > triggerPx && dy > abs(dx) * 1.25f) {
                                                 change.consume()
@@ -527,7 +555,7 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
                             }
                         },
                         onSwipeProgressEnd = {
-                            val keepOpen = ccAnim.value > 0.72f
+                            val keepOpen = ccAnim.value > (1f - (0.26f / swipeSens).coerceIn(0.10f, 0.32f))
                             scope.launch { ccOverscroll.animateTo(0f, spring(0.56f, Spring.StiffnessMediumLow)) }
                             scope.launch { ccAnim.animateTo(if (keepOpen) 1f else 0f, spring(0.84f, Spring.StiffnessMediumLow)) }
                         },
