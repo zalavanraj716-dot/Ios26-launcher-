@@ -57,7 +57,8 @@ data class HomeAppItem(
     val name: String,
     val pkg: String,
     val icon: ImageBitmap,
-    val category: String = "Other"
+    val category: String = "Other",
+    val canUninstall: Boolean = true
 )
 
 class MainActivity : ComponentActivity() {
@@ -124,6 +125,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         LockScreenBus.setLauncherForeground(true)
+        LockScreenBus.refreshApps()
         val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         if (km?.isKeyguardLocked != true && intent?.getBooleanExtra("extra_show_lock", false) != true) {
             // Never stay stuck locked after system unlock when returning to Home
@@ -329,7 +331,8 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
         }
     }
 
-    LaunchedEffect(Unit) {
+    val appsRefreshTick = LockScreenBus.appsRefreshTrigger.intValue
+    LaunchedEffect(appsRefreshTick) {
         apps = withContext(Dispatchers.IO) {
             runCatching {
                 val pm = context.packageManager
@@ -341,7 +344,9 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
                         runCatching {
                             val label = ri.loadLabel(pm).toString()
                             val pkg = ri.activityInfo.packageName
-                            HomeAppItem(label, pkg, ri.loadIcon(pm).toBitmap128(), classifyIosCategory(ri, label, pkg))
+                            val flags = ri.activityInfo.applicationInfo.flags
+                            val removable = (flags and ApplicationInfo.FLAG_SYSTEM) == 0 || (flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+                            HomeAppItem(label, pkg, ri.loadIcon(pm).toBitmap128(), classifyIosCategory(ri, label, pkg), removable)
                         }.getOrNull()
                     }
             }.getOrDefault(emptyList())

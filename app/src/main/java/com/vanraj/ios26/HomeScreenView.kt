@@ -2,6 +2,8 @@ package com.vanraj.ios26
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -16,15 +18,15 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,6 +46,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
@@ -51,6 +54,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,7 +64,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.abs
@@ -117,12 +123,12 @@ fun HomeScreenView(
     onOpenControlCenter: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onBackdropBlurRequested: (Boolean) -> Unit = {},
-    onTodaySwipeBlurProgress: (Float) -> Unit = {},
     searchTrigger: Int = 0,
     homePressTrigger: Int = 0
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
     val pxDensity = LocalDensity.current.density
     val iosMediumFont = rememberIosTextFont(semiBold = false)
     val iosSemiFont = rememberIosTextFont(semiBold = true)
@@ -137,8 +143,11 @@ fun HomeScreenView(
 
     var editMode by remember { mutableStateOf(false) }
     var selectedMovePkg by remember { mutableStateOf<String?>(null) }
+    var activeDragPkg by remember { mutableStateOf<String?>(null) }
+    var activeDragScreenX by remember { mutableFloatStateOf(-1f) }
     var hoveredFolderId by remember { mutableStateOf<String?>(null) }
     var dockBounds by remember { mutableStateOf(Rect.Zero) }
+    var gridBounds by remember { mutableStateOf(Rect.Zero) }
     val folderBoundsMap = remember { mutableStateMapOf<String, Rect>() }
 
     var batteryPct by remember { mutableIntStateOf(readBatteryLevel(context)) }
@@ -169,7 +178,6 @@ fun HomeScreenView(
         folders.flatMap { it.apps }.map { it.pkg }.toHashSet()
     }
 
-    // Dock is always first 4 non-folder apps; Home Grid is all remaining non-folder apps
     val nonFolderApps = remember(orderedApps, folderPkgSet) {
         orderedApps.filter { it.pkg !in folderPkgSet }
     }
@@ -180,7 +188,7 @@ fun HomeScreenView(
     val gridCols = lockState.homeGridCols.coerceIn(3, 6)
     val gridRows = lockState.homeGridRows.coerceIn(4, 8)
     val pageCapacity = (gridCols * gridRows).coerceAtLeast(12)
-    val p1PrefixCount = 1 + folders.size // Glass tile + Folders on Page 1
+    val p1PrefixCount = 1 + folders.size
     val p1Cap = (pageCapacity - p1PrefixCount).coerceAtLeast(gridCols)
     val homePages = remember(gridApps, p1Cap, pageCapacity) {
         if (gridApps.isEmpty()) listOf(emptyList())
@@ -202,6 +210,7 @@ fun HomeScreenView(
             showAddAppToFolderPicker = false
             editMode = false
             selectedMovePkg = null
+            activeDragPkg = null
             if (pagerState.currentPage != 1 && totalPages > 1) {
                 pagerState.animateScrollToPage(1)
             }
@@ -263,10 +272,7 @@ fun HomeScreenView(
         if (pkg in folderPkgSet) return
         val newDock = dockApps.filter { it.pkg != pkg }.toMutableList()
         val newGrid = gridApps.filter { it.pkg != pkg }.toMutableList()
-        // Keep 4 icons in Dock if a Dock icon was moved into a folder
-        if (newDock.size < 4 && newGrid.isNotEmpty()) {
-            newDock.add(newGrid.removeAt(0))
-        }
+        if (newDock.size < 4 && newGrid.isNotEmpty()) newDock.add(newGrid.removeAt(0))
         val newFolders = folders.map { f ->
             if (f.id == folderId) f.copy(apps = f.apps + item) else f
         }
@@ -303,17 +309,16 @@ fun HomeScreenView(
         saveLayout(newDock, newGrid, newFolders)
         selectedMovePkg = null
     }
+
     val activeHomeFolder = remember(folders, activeFolderId) { folders.firstOrNull { it.id == activeFolderId } }
     val overlayActive = showSearch || activeHomeFolder != null || activeLibraryFolder != null || widgetModalOpen
-    LaunchedEffect(overlayActive) {
-        onBackdropBlurRequested(overlayActive)
-    }
+    LaunchedEffect(overlayActive) { onBackdropBlurRequested(overlayActive) }
     LaunchedEffect(pagerState) {
         snapshotFlow {
             val pos = pagerState.currentPage + pagerState.currentPageOffsetFraction
             (1f - pos).coerceIn(0f, 1f)
         }.collect { prog ->
-            onTodaySwipeBlurProgress(prog)
+            onBackdropBlurRequested(prog > 0.01f || overlayActive)
         }
     }
 
@@ -324,6 +329,26 @@ fun HomeScreenView(
             .navigationBarsPadding()
     ) {
         val screenWidthPx = maxWidth.value * pxDensity
+        val edgeZonePx = 42f * pxDensity
+
+        // Auto-flip to previous/next Home page while holding a dragged icon at screen edge!
+        val edgeDir = when {
+            activeDragPkg == null || activeDragScreenX < 0f -> 0
+            activeDragScreenX < edgeZonePx && pagerState.currentPage > 1 -> -1
+            activeDragScreenX > screenWidthPx - edgeZonePx && pagerState.currentPage < homePages.size -> 1
+            else -> 0
+        }
+        LaunchedEffect(activeDragPkg, edgeDir, pagerState.currentPage) {
+            if (activeDragPkg != null && edgeDir != 0) {
+                delay(460L)
+                val targetPage = (pagerState.currentPage + edgeDir).coerceIn(1, homePages.size)
+                if (targetPage != pagerState.currentPage) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    pagerState.animateScrollToPage(targetPage)
+                }
+            }
+        }
+
         val colSpacing = if (gridCols >= 5) 4.dp else 6.dp
         val rowSpacing = when {
             gridRows >= 7 -> 5.dp
@@ -345,36 +370,62 @@ fun HomeScreenView(
             modifier = Modifier.fillMaxSize().padding(vertical = 6.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
+            // Top Edit Action Bar: Uninstall, + Folder, < Page, Page >, Done
             if (editMode) {
+                val selApp = selectedMovePkg?.let { byPkg[it] }
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val selPkg = selectedMovePkg
-                        if (selPkg != null && homePages.size > 1) {
-                            LiquidGlassSurface(cornerRadius = 14.dp, glassAlpha = 0.26f, borderAlpha = 0.65f, onClick = { moveGridAppAcrossPage(selPkg, -1) }) {
-                                Text("< Page", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (selApp != null) {
+                            if (selApp.canUninstall) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xFFFF453A))
+                                        .clickable {
+                                            val pkg = selApp.pkg
+                                            editMode = false
+                                            selectedMovePkg = null
+                                            uninstallPackage(context, pkg)
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text("Uninstall", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            } else {
+                                LiquidGlassSurface(cornerRadius = 14.dp, glassAlpha = 0.26f, borderAlpha = 0.65f, onClick = {
+                                    openAppDetails(context, selApp.pkg)
+                                }) {
+                                    Text("App Info", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                                }
                             }
-                            LiquidGlassSurface(cornerRadius = 14.dp, glassAlpha = 0.26f, borderAlpha = 0.65f, onClick = { moveGridAppAcrossPage(selPkg, 1) }) {
-                                Text("Page >", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                            if (selApp.pkg !in folderPkgSet) {
+                                LiquidGlassSurface(cornerRadius = 14.dp, glassAlpha = 0.26f, borderAlpha = 0.65f, onClick = { createNewFolderWithApp(selApp.pkg) }) {
+                                    Text("+ Folder", color = Color(0xFF64D2FF), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                                }
                             }
-                        }
-                        if (selPkg != null && selPkg !in folderPkgSet) {
-                            LiquidGlassSurface(cornerRadius = 14.dp, glassAlpha = 0.26f, borderAlpha = 0.65f, onClick = { createNewFolderWithApp(selPkg) }) {
-                                Text("+ Folder", color = Color(0xFF64D2FF), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                            if (homePages.size > 1) {
+                                LiquidGlassSurface(cornerRadius = 14.dp, glassAlpha = 0.26f, borderAlpha = 0.65f, onClick = { moveGridAppAcrossPage(selApp.pkg, -1) }) {
+                                    Text("< Pg", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                                }
+                                LiquidGlassSurface(cornerRadius = 14.dp, glassAlpha = 0.26f, borderAlpha = 0.65f, onClick = { moveGridAppAcrossPage(selApp.pkg, 1) }) {
+                                    Text("Pg >", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                                }
                             }
-                        } else if (selPkg == null) {
-                            Text("Drag to edge, Dock, or Folder", color = Color.White, fontSize = 11.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.SemiBold)
+                        } else {
+                            Text("Hold & drag icon to edge to switch page", color = Color.White, fontSize = 11.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     LiquidGlassSurface(cornerRadius = 16.dp, glassAlpha = 0.30f, borderAlpha = 0.74f, onClick = {
                         editMode = false
                         selectedMovePkg = null
+                        activeDragPkg = null
                         hoveredFolderId = null
                     }) {
-                        Text("Done", color = Color.White, fontSize = 12.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+                        Text("Done", color = Color.White, fontSize = 12.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                     }
                 }
             } else {
@@ -394,13 +445,22 @@ fun HomeScreenView(
             HorizontalPager(
                 state = pagerState,
                 beyondViewportPageCount = 1,
-                userScrollEnabled = !editMode,
+                userScrollEnabled = !editMode && activeDragPkg == null,
                 flingBehavior = crispFling,
                 contentPadding = PaddingValues(0.dp),
                 pageSpacing = 0.dp,
-                modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .onGloballyPositioned { gridBounds = it.boundsInRoot() }
+                    .then(if (activeDragPkg == null) Modifier.clipToBounds() else Modifier)
             ) { page ->
-                Box(modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp).clipToBounds()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 10.dp)
+                        .then(if (activeDragPkg == null) Modifier.clipToBounds() else Modifier)
+                ) {
                     when {
                         page == 0 -> {
                             IosTodayWidgetPage(
@@ -456,7 +516,9 @@ fun HomeScreenView(
                                     }
                                 }
                                 items(pageApps, key = { it.pkg }, contentType = { "home_app" }) { app ->
-                                    val gridIdx = gridIndexMap[app.pkg] ?: 0
+                                    val startPageIdx = remember(app.pkg, pagerState.currentPage) {
+                                        (pagerState.currentPage - 1).coerceIn(0, homePages.lastIndex)
+                                    }
                                     MovableAppTileItem(
                                         app = app,
                                         iconSize = iconSize,
@@ -466,12 +528,20 @@ fun HomeScreenView(
                                         selectedForSwap = selectedMovePkg == app.pkg,
                                         cellWidthPx = cellWidthPx,
                                         cellHeightPx = cellHeightPx,
-                                        screenWidthPx = screenWidthPx,
                                         dockBounds = dockBounds,
                                         folderBounds = if (editMode) folderBoundsMap else emptyMap(),
                                         pxDensity = pxDensity,
                                         fontFamily = iosMediumFont,
                                         onEnterEditMode = { editMode = true; selectedMovePkg = app.pkg },
+                                        onUninstallClick = {
+                                            editMode = false
+                                            selectedMovePkg = null
+                                            uninstallPackage(context, app.pkg)
+                                        },
+                                        onDragScreenXChanged = { sx ->
+                                            activeDragPkg = if (sx >= 0f) app.pkg else null
+                                            activeDragScreenX = sx
+                                        },
                                         onHoverFolderChanged = { hoveredFolderId = it },
                                         onTap = {
                                             if (editMode) {
@@ -495,14 +565,27 @@ fun HomeScreenView(
                                             val targetDock = dockApps.getOrNull(dockSlot)
                                             if (targetDock != null) swapAnyTwoApps(app.pkg, targetDock.pkg)
                                         },
-                                        onDragEdgePageFlip = { dir ->
+                                        onDropAtScreenPos = { dropX, dropY, dCol, dRow ->
                                             hoveredFolderId = null
-                                            moveGridAppAcrossPage(app.pkg, dir)
-                                        },
-                                        onDragDropDelta = { dCol, dRow ->
-                                            hoveredFolderId = null
-                                            val deltaSlots = dRow * gridCols + dCol
-                                            if (deltaSlots != 0) moveGridAppToIndex(app.pkg, gridIdx + deltaSlots)
+                                            val landedPageIdx = (pagerState.currentPage - 1).coerceIn(0, homePages.lastIndex)
+                                            if (landedPageIdx != startPageIdx) {
+                                                // Dropped onto a NEW page after edge auto-flip!
+                                                val relX = (dropX - gridBounds.left).coerceAtLeast(0f)
+                                                val relY = (dropY - gridBounds.top).coerceAtLeast(0f)
+                                                val col = (relX / cellWidthPx.coerceAtLeast(1f)).toInt().coerceIn(0, gridCols - 1)
+                                                val row = (relY / cellHeightPx.coerceAtLeast(1f)).toInt().coerceIn(0, gridRows - 1)
+                                                val slotOnPage = row * gridCols + col
+                                                val targetGridIdx = if (landedPageIdx == 0) {
+                                                    (slotOnPage - p1PrefixCount).coerceIn(0, p1Cap - 1)
+                                                } else {
+                                                    p1Cap + (landedPageIdx - 1) * pageCapacity + slotOnPage
+                                                }
+                                                moveGridAppToIndex(app.pkg, targetGridIdx)
+                                            } else {
+                                                val curIdx = gridIndexMap[app.pkg] ?: 0
+                                                val deltaSlots = dRow * gridCols + dCol
+                                                if (deltaSlots != 0) moveGridAppToIndex(app.pkg, curIdx + deltaSlots)
+                                            }
                                         }
                                     )
                                 }
@@ -522,7 +605,6 @@ fun HomeScreenView(
                     }
                 }
             }
-
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -571,6 +653,11 @@ fun HomeScreenView(
                                 slotWidthPx = (dockBounds.width / 4f).coerceAtLeast(60f * pxDensity),
                                 pxDensity = pxDensity,
                                 onEnterEditMode = { editMode = true; selectedMovePkg = app.pkg },
+                                onUninstallClick = {
+                                    editMode = false
+                                    selectedMovePkg = null
+                                    uninstallPackage(context, app.pkg)
+                                },
                                 onTap = {
                                     if (editMode) {
                                         if (selectedMovePkg != null && selectedMovePkg != app.pkg) {
@@ -606,7 +693,35 @@ fun HomeScreenView(
             }
         }
 
-        // INTERACTIVE HOME FOLDER DIALOG (Drag app OUT, tap Out badge, or tap + Add to pull outside apps IN!)
+        // Visual Left/Right Page Flip Indicator while dragging an icon near screen edges
+        if (activeDragPkg != null && homePages.size > 1) {
+            if (pagerState.currentPage > 1) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 4.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (edgeDir == -1) Color(0xFF0A84FF) else Color.Black.copy(alpha = 0.45f))
+                        .padding(horizontal = 8.dp, vertical = 14.dp)
+                ) {
+                    Text("<", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (pagerState.currentPage < homePages.size) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 4.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (edgeDir == 1) Color(0xFF0A84FF) else Color.Black.copy(alpha = 0.45f))
+                        .padding(horizontal = 8.dp, vertical = 14.dp)
+                ) {
+                    Text(">", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        // INTERACTIVE HOME FOLDER DIALOG
         activeHomeFolder?.let { folder ->
             Dialog(onDismissRequest = { activeFolderId = null; folderEditMode = false; showAddAppToFolderPicker = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
                 val folderScale = remember(folder.id) { Animatable(0.76f) }
@@ -779,7 +894,6 @@ fun HomeScreenView(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FolderInsideAppTile(
     app: HomeAppItem,
@@ -793,14 +907,22 @@ private fun FolderInsideAppTile(
     onRemoveOut: () -> Unit,
     onLaunch: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     var tilePos by remember { mutableStateOf(Offset.Zero) }
     var dragX by remember(app.pkg, folderEditMode) { mutableFloatStateOf(0f) }
     var dragY by remember(app.pkg, folderEditMode) { mutableFloatStateOf(0f) }
     var dragging by remember(app.pkg, folderEditMode) { mutableStateOf(false) }
     val curBounds by rememberUpdatedState(cardBounds)
+    val curFolderEdit by rememberUpdatedState(folderEditMode)
+    val curOnLongPress by rememberUpdatedState(onLongPress)
+    val curOnRemoveOut by rememberUpdatedState(onRemoveOut)
+    val curOnLaunch by rememberUpdatedState(onLaunch)
 
-    val dragMod = if (folderEditMode) {
-        Modifier
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
             .zIndex(if (dragging) 20f else 1f)
             .onGloballyPositioned { tilePos = it.positionInRoot() }
             .graphicsLayer {
@@ -810,35 +932,55 @@ private fun FolderInsideAppTile(
                 scaleX = sc; scaleY = sc
             }
             .pointerInput(app.pkg) {
-                detectDragGestures(
-                    onDragStart = { dragging = true; dragX = 0f; dragY = 0f },
-                    onDragCancel = { dragging = false; dragX = 0f; dragY = 0f },
-                    onDragEnd = {
-                        val dropY = tilePos.y + dragY + 40f
-                        dragging = false; dragX = 0f; dragY = 0f
-                        if (curBounds != Rect.Zero && (dropY < curBounds.top - 10f || dropY > curBounds.bottom + 10f)) {
-                            onRemoveOut()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val startPos = down.position
+                    val slop = viewConfiguration.touchSlop
+                    var activeDrag = false
+                    if (!curFolderEdit) {
+                        val early = withTimeoutOrNull(300L) {
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val ch = ev.changes.firstOrNull { it.id == down.id }
+                                if (ch == null || !ch.pressed) return@withTimeoutOrNull "UP"
+                                val dx = ch.position.x - startPos.x; val dy = ch.position.y - startPos.y
+                                if (dx * dx + dy * dy > slop * slop) return@withTimeoutOrNull "MOVED"
+                            }
                         }
-                    },
-                    onDrag = { change, amount ->
-                        change.consume()
-                        dragX += amount.x
-                        dragY += amount.y
+                        if (early == "UP") { curOnLaunch(); return@awaitEachGesture }
+                        if (early == "MOVED") return@awaitEachGesture
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        curOnLongPress()
+                        activeDrag = true
+                        dragging = true
                     }
-                )
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id }
+                        if (ch == null || !ch.pressed) {
+                            if (activeDrag) {
+                                val dropY = tilePos.y + dragY + 40f
+                                dragging = false; dragX = 0f; dragY = 0f
+                                if (curBounds != Rect.Zero && (dropY < curBounds.top - 10f || dropY > curBounds.bottom + 10f)) {
+                                    curOnRemoveOut()
+                                }
+                            } else {
+                                curOnRemoveOut()
+                            }
+                            break
+                        }
+                        val step = ch.position - ch.previousPosition
+                        val tdx = ch.position.x - startPos.x; val tdy = ch.position.y - startPos.y
+                        if (!activeDrag && tdx * tdx + tdy * tdy > slop * slop) {
+                            activeDrag = true; dragging = true
+                        }
+                        if (activeDrag) {
+                            ch.consume()
+                            dragX += step.x; dragY += step.y
+                        }
+                    }
+                }
             }
-    } else Modifier
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(dragMod)
-            .combinedClickable(
-                onClick = { if (folderEditMode) onRemoveOut() else onLaunch() },
-                onLongClick = onLongPress
-            )
     ) {
         Box(contentAlignment = Alignment.TopEnd) {
             IosAppIconView(app = app, size = iconSize, useIphoneIcons = useIphoneIcons)
@@ -857,12 +999,11 @@ private fun FolderInsideAppTile(
             }
         }
         if (showLabel) {
-            Text(text = app.name, color = Color.White, fontSize = if (iconSize < 44.dp) 9.5.sp else 11.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text(text = app.name, color = Color.White, fontSize = 11.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MovableDockTileItem(
     app: HomeAppItem,
@@ -873,10 +1014,12 @@ private fun MovableDockTileItem(
     slotWidthPx: Float,
     pxDensity: Float,
     onEnterEditMode: () -> Unit,
+    onUninstallClick: () -> Unit,
     onTap: () -> Unit,
     onDragHorizontalSlot: (Int) -> Unit,
     onDragUpToHome: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     val jiggleState = if (editMode) {
         val j = rememberInfiniteTransition(label = "dockJiggle")
         j.animateFloat(-2.0f, 2.0f, infiniteRepeatable(tween(135, easing = LinearEasing), RepeatMode.Reverse), label = "dockJiggleDeg")
@@ -886,54 +1029,98 @@ private fun MovableDockTileItem(
     var dragY by remember(app.pkg, editMode) { mutableFloatStateOf(0f) }
     var dragging by remember(app.pkg, editMode) { mutableStateOf(false) }
 
-    val editMod = if (editMode) {
-        Modifier
+    val curEdit by rememberUpdatedState(editMode)
+    val curOnTap by rememberUpdatedState(onTap)
+    val curOnEnterEdit by rememberUpdatedState(onEnterEditMode)
+    val curOnHoriz by rememberUpdatedState(onDragHorizontalSlot)
+    val curOnUp by rememberUpdatedState(onDragUpToHome)
+
+    Box(
+        contentAlignment = Alignment.TopStart,
+        modifier = Modifier
             .zIndex(if (dragging) 20f else 1f)
             .graphicsLayer {
                 translationX = dragX
                 translationY = dragY
                 val sc = if (dragging) 1.15f else if (selectedForSwap) 1.07f else 1f
                 scaleX = sc; scaleY = sc
-                rotationZ = if (!dragging) (jiggleState?.value ?: 0f) else 0f
+                rotationZ = if (editMode && !dragging) (jiggleState?.value ?: 0f) else 0f
             }
-            .pointerInput(app.pkg, slotWidthPx) {
-                detectDragGestures(
-                    onDragStart = { dragging = true; dragX = 0f; dragY = 0f },
-                    onDragCancel = { dragging = false; dragX = 0f; dragY = 0f },
-                    onDragEnd = {
-                        val upThreshold = -52f * pxDensity
-                        val finalX = dragX
-                        val finalY = dragY
-                        dragging = false; dragX = 0f; dragY = 0f
-                        if (finalY < upThreshold) {
-                            onDragUpToHome()
-                        } else if (abs(finalX) > slotWidthPx * 0.45f) {
-                            onDragHorizontalSlot((finalX / slotWidthPx).roundToInt())
-                        }
-                    },
-                    onDrag = { change, amount ->
-                        change.consume()
-                        dragX += amount.x
-                        dragY += amount.y
-                    }
-                )
-            }
-    } else Modifier
-
-    Box(
-        modifier = Modifier
-            .then(editMod)
             .then(
                 if (selectedForSwap && editMode) Modifier.border(2.dp, Color(0xFF64D2FF), RoundedCornerShape((iconSize.value * 0.24f).dp))
                 else Modifier
             )
-            .combinedClickable(onClick = onTap, onLongClick = onEnterEditMode)
+            .pointerInput(app.pkg, slotWidthPx) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val startPos = down.position
+                    val slop = viewConfiguration.touchSlop
+                    var activeDrag = false
+
+                    if (!curEdit) {
+                        val early = withTimeoutOrNull(320L) {
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val ch = ev.changes.firstOrNull { it.id == down.id }
+                                if (ch == null || !ch.pressed) return@withTimeoutOrNull "UP"
+                                val dx = ch.position.x - startPos.x; val dy = ch.position.y - startPos.y
+                                if (dx * dx + dy * dy > slop * slop) return@withTimeoutOrNull "MOVED"
+                            }
+                        }
+                        if (early == "UP") { curOnTap(); return@awaitEachGesture }
+                        if (early == "MOVED") return@awaitEachGesture
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        curOnEnterEdit()
+                        activeDrag = true
+                        dragging = true
+                    }
+
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id }
+                        if (ch == null || !ch.pressed) {
+                            if (activeDrag) {
+                                val upThreshold = -52f * pxDensity
+                                val fx = dragX; val fy = dragY
+                                dragging = false; dragX = 0f; dragY = 0f
+                                if (fy < upThreshold) curOnUp()
+                                else if (abs(fx) > slotWidthPx * 0.45f) curOnHoriz((fx / slotWidthPx).roundToInt())
+                            } else {
+                                curOnTap()
+                            }
+                            break
+                        }
+                        val step = ch.position - ch.previousPosition
+                        val tdx = ch.position.x - startPos.x; val tdy = ch.position.y - startPos.y
+                        if (!activeDrag && tdx * tdx + tdy * tdy > slop * slop) {
+                            activeDrag = true; dragging = true; curOnEnterEdit()
+                        }
+                        if (activeDrag) {
+                            ch.consume()
+                            dragX += step.x; dragY += step.y
+                        }
+                    }
+                }
+            }
     ) {
         IosAppIconView(app = app, size = iconSize, useIphoneIcons = useIphoneIcons)
+        if (editMode && app.canUninstall) {
+            Box(
+                modifier = Modifier
+                    .offset(x = (-5).dp, y = (-5).dp)
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFFF453A))
+                    .border(1.dp, Color.White, CircleShape)
+                    .clickable { onUninstallClick() },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("-", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, lineHeight = 14.sp)
+            }
+        }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MovableAppTileItem(
     app: HomeAppItem,
@@ -944,19 +1131,20 @@ private fun MovableAppTileItem(
     selectedForSwap: Boolean,
     cellWidthPx: Float,
     cellHeightPx: Float,
-    screenWidthPx: Float,
     dockBounds: Rect,
     folderBounds: Map<String, Rect>,
     pxDensity: Float,
     fontFamily: androidx.compose.ui.text.font.FontFamily,
     onEnterEditMode: () -> Unit,
+    onUninstallClick: () -> Unit,
+    onDragScreenXChanged: (Float) -> Unit,
     onHoverFolderChanged: (String?) -> Unit,
     onTap: () -> Unit,
     onDropToFolder: (String) -> Unit,
     onDropToDockSlot: (Int) -> Unit,
-    onDragEdgePageFlip: (Int) -> Unit,
-    onDragDropDelta: (dCol: Int, dRow: Int) -> Unit
+    onDropAtScreenPos: (dropX: Float, dropY: Float, dCol: Int, dRow: Int) -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     val jiggleState = if (editMode) {
         val jiggleAnim = rememberInfiniteTransition(label = "jiggle")
         jiggleAnim.animateFloat(-2.0f, 2.0f, infiniteRepeatable(tween(135, easing = LinearEasing), RepeatMode.Reverse), label = "jiggleDeg")
@@ -967,8 +1155,16 @@ private fun MovableAppTileItem(
     var dragY by remember(app.pkg, editMode) { mutableFloatStateOf(0f) }
     var dragging by remember(app.pkg, editMode) { mutableStateOf(false) }
 
+    val curEdit by rememberUpdatedState(editMode)
     val curDock by rememberUpdatedState(dockBounds)
     val curFolders by rememberUpdatedState(folderBounds)
+    val curOnTap by rememberUpdatedState(onTap)
+    val curOnEnterEdit by rememberUpdatedState(onEnterEditMode)
+    val curOnScreenX by rememberUpdatedState(onDragScreenXChanged)
+    val curOnHoverFolder by rememberUpdatedState(onHoverFolderChanged)
+    val curOnDropFolder by rememberUpdatedState(onDropToFolder)
+    val curOnDropDock by rememberUpdatedState(onDropToDockSlot)
+    val curOnDropScreen by rememberUpdatedState(onDropAtScreenPos)
 
     fun hitFolder(x: Float, y: Float): String? {
         curFolders.forEach { (fid, rect) ->
@@ -979,69 +1175,117 @@ private fun MovableAppTileItem(
         return null
     }
 
-    val editModifier = if (editMode) {
-        Modifier
-            .zIndex(if (dragging) 18f else 0f)
-            .onGloballyPositioned { tilePos = it.positionInRoot() }
-            .graphicsLayer {
-                translationX = dragX
-                translationY = dragY
-                val sc = if (dragging) 1.14f else if (selectedForSwap) 1.06f else 1f
-                scaleX = sc; scaleY = sc
-                rotationZ = if (!dragging) (jiggleState?.value ?: 0f) else 0f
-            }
-            .pointerInput(app.pkg, cellWidthPx, cellHeightPx, screenWidthPx) {
-                detectDragGestures(
-                    onDragStart = { dragging = true; dragX = 0f; dragY = 0f },
-                    onDragCancel = { dragging = false; dragX = 0f; dragY = 0f; onHoverFolderChanged(null) },
-                    onDragEnd = {
-                        val dropX = tilePos.x + dragX + cellWidthPx * 0.5f
-                        val dropY = tilePos.y + dragY + cellHeightPx * 0.5f
-                        val dCol = (dragX / cellWidthPx.coerceAtLeast(1f)).roundToInt()
-                        val dRow = (dragY / cellHeightPx.coerceAtLeast(1f)).roundToInt()
-                        val edgeMargin = 38f * pxDensity
-                        val hitF = hitFolder(dropX, dropY)
-                        dragging = false; dragX = 0f; dragY = 0f
-                        onHoverFolderChanged(null)
-
-                        when {
-                            hitF != null -> onDropToFolder(hitF)
-                            curDock != Rect.Zero && dropY >= curDock.top - 26f * pxDensity -> {
-                                val slot = (((dropX - curDock.left) / curDock.width.coerceAtLeast(1f)) * 4f).toInt().coerceIn(0, 3)
-                                onDropToDockSlot(slot)
-                            }
-                            dropX < edgeMargin -> onDragEdgePageFlip(-1)
-                            dropX > screenWidthPx - edgeMargin -> onDragEdgePageFlip(1)
-                            dCol != 0 || dRow != 0 -> onDragDropDelta(dCol, dRow)
-                        }
-                    },
-                    onDrag = { change, amount ->
-                        change.consume()
-                        dragX += amount.x
-                        dragY += amount.y
-                        val cx = tilePos.x + dragX + cellWidthPx * 0.5f
-                        val cy = tilePos.y + dragY + cellHeightPx * 0.5f
-                        onHoverFolderChanged(hitFolder(cx, cy))
-                    }
-                )
-            }
-    } else Modifier
-
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .then(editModifier)
-            .combinedClickable(onClick = onTap, onLongClick = onEnterEditMode)
+            .zIndex(if (dragging) 25f else 0f)
+            .onGloballyPositioned { tilePos = it.positionInRoot() }
+            .graphicsLayer {
+                translationX = dragX
+                translationY = dragY
+                val sc = if (dragging) 1.15f else if (selectedForSwap) 1.06f else 1f
+                scaleX = sc; scaleY = sc
+                rotationZ = if (editMode && !dragging) (jiggleState?.value ?: 0f) else 0f
+            }
+            .pointerInput(app.pkg, cellWidthPx, cellHeightPx) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val startPos = down.position
+                    val slop = viewConfiguration.touchSlop
+                    var activeDrag = false
+
+                    if (!curEdit) {
+                        val early = withTimeoutOrNull(320L) {
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val ch = ev.changes.firstOrNull { it.id == down.id }
+                                if (ch == null || !ch.pressed) return@withTimeoutOrNull "UP"
+                                val dx = ch.position.x - startPos.x; val dy = ch.position.y - startPos.y
+                                if (dx * dx + dy * dy > slop * slop) return@withTimeoutOrNull "MOVED"
+                            }
+                        }
+                        if (early == "UP") { curOnTap(); return@awaitEachGesture }
+                        if (early == "MOVED") return@awaitEachGesture
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        curOnEnterEdit()
+                        activeDrag = true
+                        dragging = true
+                        dragX = 0f
+                        dragY = 0f
+                        curOnScreenX(tilePos.x + cellWidthPx * 0.5f)
+                    }
+
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id }
+                        if (ch == null || !ch.pressed) {
+                            if (activeDrag) {
+                                val dropX = tilePos.x + dragX + cellWidthPx * 0.5f
+                                val dropY = tilePos.y + dragY + cellHeightPx * 0.5f
+                                val dCol = (dragX / cellWidthPx.coerceAtLeast(1f)).roundToInt()
+                                val dRow = (dragY / cellHeightPx.coerceAtLeast(1f)).roundToInt()
+                                val hitF = hitFolder(dropX, dropY)
+                                dragging = false; dragX = 0f; dragY = 0f
+                                curOnScreenX(-1f)
+                                curOnHoverFolder(null)
+
+                                when {
+                                    hitF != null -> curOnDropFolder(hitF)
+                                    curDock != Rect.Zero && dropY >= curDock.top - 26f * pxDensity -> {
+                                        val slot = (((dropX - curDock.left) / curDock.width.coerceAtLeast(1f)) * 4f).toInt().coerceIn(0, 3)
+                                        curOnDropDock(slot)
+                                    }
+                                    else -> curOnDropScreen(dropX, dropY, dCol, dRow)
+                                }
+                            } else {
+                                curOnTap()
+                            }
+                            break
+                        }
+                        val step = ch.position - ch.previousPosition
+                        val tdx = ch.position.x - startPos.x; val tdy = ch.position.y - startPos.y
+                        if (!activeDrag && tdx * tdx + tdy * tdy > slop * slop) {
+                            activeDrag = true
+                            dragging = true
+                            curOnEnterEdit()
+                        }
+                        if (activeDrag) {
+                            ch.consume()
+                            dragX += step.x
+                            dragY += step.y
+                            val cx = tilePos.x + dragX + cellWidthPx * 0.5f
+                            val cy = tilePos.y + dragY + cellHeightPx * 0.5f
+                            curOnScreenX(cx)
+                            curOnHoverFolder(hitFolder(cx, cy))
+                        }
+                    }
+                }
+            }
     ) {
         Box(
+            contentAlignment = Alignment.TopStart,
             modifier = Modifier.then(
                 if (selectedForSwap && editMode) Modifier.border(2.dp, Color(0xFF64D2FF), RoundedCornerShape((iconSize.value * 0.24f).dp))
                 else Modifier
             )
         ) {
             IosAppIconView(app = app, size = iconSize, useIphoneIcons = useIphoneIcons)
+            if (editMode && app.canUninstall) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = (-5).dp, y = (-5).dp)
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFFF453A))
+                        .border(1.dp, Color.White, CircleShape)
+                        .clickable { onUninstallClick() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("-", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, lineHeight = 14.sp)
+                }
+            }
         }
         if (showLabel) {
             Text(
@@ -1197,8 +1441,28 @@ private fun AppTileItem(app: HomeAppItem, iconSize: Dp, showLabel: Boolean, useI
     ) {
         IosAppIconView(app = app, size = iconSize, useIphoneIcons = useIphoneIcons)
         if (showLabel) {
-            Text(text = app.name, color = Color.White, fontSize = if (iconSize < 44.dp) 9.5.sp else 11.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text(text = app.name, color = Color.White, fontSize = 11.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
+    }
+}
+
+private fun uninstallPackage(context: Context, pkg: String) {
+    runCatching {
+        val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }.onFailure {
+        openAppDetails(context, pkg)
+    }
+}
+
+private fun openAppDetails(context: Context, pkg: String) {
+    runCatching {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
     }
 }
 
