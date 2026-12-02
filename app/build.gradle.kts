@@ -13,6 +13,9 @@ android {
     compileSdk = 34
 
     defaultConfig {
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
         applicationId = "com.vanraj.ios26"
         minSdk = 26
         targetSdk = 34
