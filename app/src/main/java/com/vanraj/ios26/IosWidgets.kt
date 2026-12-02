@@ -118,7 +118,7 @@ fun IosTodayWidgetPage(
     }
 
     val cal = remember(nowMillis) { Calendar.getInstance().apply { timeInMillis = nowMillis } }
-    val hhmm = remember(nowMillis) { SimpleDateFormat("H:mm", Locale.getDefault()).format(Date(nowMillis)) }
+    val hhmm = remember(nowMillis) { SimpleDateFormat("h:mm", Locale.getDefault()).format(Date(nowMillis)) }
     val secStr = remember(nowMillis) { cal.get(Calendar.SECOND).toString() }
     val widgetTint = if (lockState.widgetTintArgb == 0L) Color.Transparent else Color(lockState.widgetTintArgb).copy(alpha = 0.28f)
     val iconSize = lockState.iconSizeDp.coerceIn(44f, 76f).dp

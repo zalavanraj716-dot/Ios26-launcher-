@@ -296,7 +296,7 @@ fun TallClockLockView(
     val dateObj = remember(nowMillis) { Date(nowMillis) }
     val topDate = remember(nowMillis) { SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(dateObj) }
     val subDate = remember(nowMillis) { SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(dateObj) }
-    val hhmm = remember(nowMillis) { SimpleDateFormat("H:mm", Locale.getDefault()).format(dateObj) }
+    val hhmm = remember(nowMillis) { SimpleDateFormat("h:mm", Locale.getDefault()).format(dateObj) }
     val iosTextFont = rememberIosTextFont(semiBold = true)
 
     val clockTopDp = (if (customizing) 50 else 20) + lockState.clockTopOffsetDp.coerceIn(-10, 320)

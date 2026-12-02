@@ -152,7 +152,7 @@ fun HomeScreenView(
     val folderBoundsMap = remember { mutableStateMapOf<String, Rect>() }
 
     var batteryPct by remember { mutableIntStateOf(readBatteryLevel(context)) }
-    val timeStr = remember { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()) }
+    val timeStr = remember { SimpleDateFormat("h:mm", Locale.getDefault()).format(Date()) }
     val dateStr = remember { SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date()) }
 
     LaunchedEffect(searchTrigger) { if (searchTrigger > 0) showSearch = true }
