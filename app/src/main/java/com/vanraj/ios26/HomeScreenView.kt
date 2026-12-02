@@ -123,6 +123,7 @@ fun HomeScreenView(
     onOpenControlCenter: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onBackdropBlurRequested: (Boolean) -> Unit = {},
+    onTodaySwipeBlurProgress: (Float) -> Unit = {},
     searchTrigger: Int = 0,
     homePressTrigger: Int = 0
 ) {
@@ -318,7 +319,7 @@ fun HomeScreenView(
             val pos = pagerState.currentPage + pagerState.currentPageOffsetFraction
             (1f - pos).coerceIn(0f, 1f)
         }.collect { prog ->
-            onBackdropBlurRequested(prog > 0.01f || overlayActive)
+            onTodaySwipeBlurProgress(prog)
         }
     }
 
