@@ -437,10 +437,10 @@ fun HomeScreenView(
             val crispFling = PagerDefaults.flingBehavior(
                 state = pagerState,
                 pagerSnapDistance = PagerSnapDistance.atMost(1),
-                snapPositionalThreshold = (0.42f / swipeSens).coerceIn(0.10f, 0.50f),
+                snapPositionalThreshold = (0.20f / swipeSens).coerceIn(0.08f, 0.22f),
                 snapAnimationSpec = spring(
                     dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = (760f * swipeSens).coerceIn(550f, 1450f)
+                    stiffness = (1150f * swipeSens).coerceIn(950f, 1650f)
                 )
             )
             HorizontalPager(
