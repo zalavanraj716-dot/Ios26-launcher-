@@ -102,8 +102,9 @@ fun GlassDigitalClockText(
     val thick = lockState.clockThickness.coerceIn(0f, 1f)
     val clockFont = rememberIosClockFontByStyle(lockState.clockFontIndex, thick)
     val dynamicWeight = FontWeight((200 + (thick * 700f).toInt()).coerceIn(200, 900))
-    val fontSizeSp = (lockState.clockSizeSp.coerceIn(64f, 185f) * scaleMultiplier).sp
-    val lineHeightSp = (lockState.clockSizeSp.coerceIn(64f, 185f) * 0.94f * scaleMultiplier).sp
+    val baseSizeSp = lockState.clockSizeSp.coerceIn(64f, 185f) * scaleMultiplier
+    val fontSizeSp = baseSizeSp.sp
+    val lineHeightSp = (baseSizeSp * 0.94f).sp
 
     val borderStrokePx = (lockState.clockBorderWidth.coerceIn(0f, 4.5f) * 1.15f * scaleMultiplier)
     val glow = lockState.clockBorderGlow.coerceIn(0f, 1f)
@@ -112,111 +113,122 @@ fun GlassDigitalClockText(
     val tint = if (lockState.clockColorArgb == 0x00FFFFFFL) Color.White else Color(lockState.clockColorArgb)
     val op = lockState.clockOpacity.coerceIn(0.08f, 1f)
     val isSolid = !lockState.clockGlassMode || lockState.clockGlassStyle == "solid"
-    val sx = lockState.clockScaleX.coerceIn(0.45f, 1.80f)
+    val rawSx = lockState.clockScaleX.coerceIn(0.45f, 1.80f)
     val sy = lockState.clockScaleY.coerceIn(0.50f, 2.50f)
 
-    val stretchMod = Modifier
-        .graphicsLayer {
-            transformOrigin = TransformOrigin(0.5f, 0f)
-            scaleX = sx
-            scaleY = sy
-        }
-        .onGloballyPositioned { clockRootPos = it.positionInRoot() }
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        val availWidthDp = maxWidth.value.coerceAtLeast(220f)
+        val charCount = timeText.length.coerceAtLeast(4)
+        val estWidthDp = baseSizeSp * 0.56f * charCount
+        val maxSafeSx = (availWidthDp / estWidthDp.coerceAtLeast(1f)).coerceIn(0.45f, 1.80f)
+        val sx = rawSx.coerceAtMost(maxSafeSx)
 
-    Box(contentAlignment = Alignment.TopCenter, modifier = stretchMod) {
-        if (!isSolid && lockState.clockBehindBlurDp > 0.5f && effectiveBlurred != null && scaleMultiplier >= 0.95f) {
-            Box(
-                modifier = Modifier
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
-                        val rootW = backdrop.rootWidthPx.coerceAtLeast(1f)
-                        val rootH = backdrop.rootHeightPx.coerceAtLeast(1f)
-                        val bw = effectiveBlurred.width.toFloat().coerceAtLeast(1f)
-                        val bh = effectiveBlurred.height.toFloat().coerceAtLeast(1f)
-                        val cropScale = maxOf(rootW / bw, rootH / bh)
-                        val drawW = bw * cropScale
-                        val drawH = bh * cropScale
-                        val rootDrawLeft = (rootW - drawW) / 2f
-                        val rootDrawTop = (rootH - drawH) / 2f
-                        val localLeft = ((rootDrawLeft - clockRootPos.x) / sx).roundToInt()
-                        val localTop = ((rootDrawTop - clockRootPos.y) / sy).roundToInt()
-                        val localW = (drawW / sx).roundToInt().coerceAtLeast(1)
-                        val localH = (drawH / sy).roundToInt().coerceAtLeast(1)
-                        drawImage(
-                            image = effectiveBlurred,
-                            dstOffset = IntOffset(localLeft, localTop),
-                            dstSize = IntSize(localW, localH),
-                            blendMode = BlendMode.SrcIn
+        val stretchMod = Modifier
+            .graphicsLayer {
+                transformOrigin = TransformOrigin(0.5f, 0f)
+                scaleX = sx
+                scaleY = sy
+            }
+            .onGloballyPositioned { clockRootPos = it.positionInRoot() }
+
+        Box(contentAlignment = Alignment.TopCenter, modifier = stretchMod) {
+            if (!isSolid && lockState.clockBehindBlurDp > 0.5f && effectiveBlurred != null && scaleMultiplier >= 0.95f) {
+                Box(
+                    modifier = Modifier
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            val rootW = backdrop.rootWidthPx.coerceAtLeast(1f)
+                            val rootH = backdrop.rootHeightPx.coerceAtLeast(1f)
+                            val bw = effectiveBlurred.width.toFloat().coerceAtLeast(1f)
+                            val bh = effectiveBlurred.height.toFloat().coerceAtLeast(1f)
+                            val cropScale = maxOf(rootW / bw, rootH / bh)
+                            val drawW = bw * cropScale
+                            val drawH = bh * cropScale
+                            val rootDrawLeft = (rootW - drawW) / 2f
+                            val rootDrawTop = (rootH - drawH) / 2f
+                            val localLeft = ((rootDrawLeft - clockRootPos.x) / sx).roundToInt()
+                            val localTop = ((rootDrawTop - clockRootPos.y) / sy).roundToInt()
+                            val localW = (drawW / sx).roundToInt().coerceAtLeast(1)
+                            val localH = (drawH / sy).roundToInt().coerceAtLeast(1)
+                            drawImage(
+                                image = effectiveBlurred,
+                                dstOffset = IntOffset(localLeft, localTop),
+                                dstSize = IntSize(localW, localH),
+                                blendMode = BlendMode.SrcIn
+                            )
+                        }
+                ) {
+                    if (extraBoldPx > 0.4f) {
+                        Text(
+                            text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
+                            fontSize = fontSizeSp, lineHeight = lineHeightSp,
+                            maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
+                            style = TextStyle(color = Color.White, drawStyle = Stroke(width = extraBoldPx, join = StrokeJoin.Round))
                         )
                     }
-            ) {
+                    Text(
+                        text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
+                        fontSize = fontSizeSp, lineHeight = lineHeightSp,
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
+                        style = TextStyle(color = Color.White)
+                    )
+                }
+            }
+
+            if (isSolid) {
                 if (extraBoldPx > 0.4f) {
                     Text(
                         text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
                         fontSize = fontSizeSp, lineHeight = lineHeightSp,
                         maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                        style = TextStyle(color = Color.White, drawStyle = Stroke(width = extraBoldPx, join = StrokeJoin.Round))
+                        style = TextStyle(color = tint.copy(alpha = op), drawStyle = Stroke(width = extraBoldPx, join = StrokeJoin.Round))
                     )
                 }
                 Text(
                     text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
                     fontSize = fontSizeSp, lineHeight = lineHeightSp,
                     maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                    style = TextStyle(color = Color.White)
+                    style = TextStyle(color = tint.copy(alpha = op), shadow = Shadow(Color.Black.copy(alpha = 0.20f), Offset(0f, 3f * scaleMultiplier), 8f * scaleMultiplier))
                 )
-            }
-        }
+            } else {
+                val fillBrush = when (lockState.clockGlassStyle) {
+                    "prism" -> Brush.linearGradient(listOf(Color.White.copy(alpha = 0.62f * op), Color(0xFF9BE7FF).copy(alpha = 0.45f * op), Color(0xFFFFC1E3).copy(alpha = 0.48f * op), Color(0xFFFFF1A8).copy(alpha = 0.56f * op)))
+                    "crystal" -> Brush.verticalGradient(listOf(tint.copy(alpha = 0.22f * op), tint.copy(alpha = 0.05f * op), tint.copy(alpha = 0.28f * op)))
+                    else -> Brush.verticalGradient(listOf(tint.copy(alpha = (0.48f * op).coerceIn(0.05f, 0.66f)), tint.copy(alpha = (0.16f * op).coerceIn(0.03f, 0.30f)), tint.copy(alpha = (0.26f * op).coerceIn(0.04f, 0.40f)), Color.White.copy(alpha = (0.60f * op).coerceIn(0.08f, 0.75f))))
+                }
 
-        if (isSolid) {
-            if (extraBoldPx > 0.4f) {
+                if (extraBoldPx > 0.4f) {
+                    Text(
+                        text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
+                        fontSize = fontSizeSp, lineHeight = lineHeightSp,
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
+                        style = TextStyle(brush = fillBrush, drawStyle = Stroke(width = extraBoldPx, join = StrokeJoin.Round))
+                    )
+                }
                 Text(
                     text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
                     fontSize = fontSizeSp, lineHeight = lineHeightSp,
                     maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                    style = TextStyle(color = tint.copy(alpha = op), drawStyle = Stroke(width = extraBoldPx, join = StrokeJoin.Round))
+                    style = TextStyle(brush = fillBrush, shadow = Shadow(Color.Black.copy(alpha = 0.16f), Offset(0f, 3f * scaleMultiplier), 8f * scaleMultiplier))
                 )
             }
-            Text(
-                text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
-                fontSize = fontSizeSp, lineHeight = lineHeightSp,
-                maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                style = TextStyle(color = tint.copy(alpha = op), shadow = Shadow(Color.Black.copy(alpha = 0.20f), Offset(0f, 3f * scaleMultiplier), 8f * scaleMultiplier))
-            )
-        } else {
-            val fillBrush = when (lockState.clockGlassStyle) {
-                "prism" -> Brush.linearGradient(listOf(Color.White.copy(alpha = 0.62f * op), Color(0xFF9BE7FF).copy(alpha = 0.45f * op), Color(0xFFFFC1E3).copy(alpha = 0.48f * op), Color(0xFFFFF1A8).copy(alpha = 0.56f * op)))
-                "crystal" -> Brush.verticalGradient(listOf(tint.copy(alpha = 0.22f * op), tint.copy(alpha = 0.05f * op), tint.copy(alpha = 0.28f * op)))
-                else -> Brush.verticalGradient(listOf(tint.copy(alpha = (0.48f * op).coerceIn(0.05f, 0.66f)), tint.copy(alpha = (0.16f * op).coerceIn(0.03f, 0.30f)), tint.copy(alpha = (0.26f * op).coerceIn(0.04f, 0.40f)), Color.White.copy(alpha = (0.60f * op).coerceIn(0.08f, 0.75f))))
-            }
 
-            if (extraBoldPx > 0.4f) {
+            if (borderStrokePx > 0.1f) {
+                val rimAlpha = (0.35f + 0.62f * glow).coerceIn(0f, 0.98f)
                 Text(
                     text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
                     fontSize = fontSizeSp, lineHeight = lineHeightSp,
                     maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                    style = TextStyle(brush = fillBrush, drawStyle = Stroke(width = extraBoldPx, join = StrokeJoin.Round))
+                    style = TextStyle(
+                        brush = Brush.linearGradient(listOf(Color.White.copy(alpha = rimAlpha), tint.copy(alpha = (rimAlpha * 0.38f).coerceIn(0f, 0.65f)), Color.White.copy(alpha = (rimAlpha * 0.96f).coerceIn(0f, 1f)))),
+                        drawStyle = Stroke(width = borderStrokePx, join = StrokeJoin.Round)
+                    )
                 )
             }
-            Text(
-                text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
-                fontSize = fontSizeSp, lineHeight = lineHeightSp,
-                maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                style = TextStyle(brush = fillBrush, shadow = Shadow(Color.Black.copy(alpha = 0.16f), Offset(0f, 3f * scaleMultiplier), 8f * scaleMultiplier))
-            )
-        }
-
-        if (borderStrokePx > 0.1f) {
-            val rimAlpha = (0.35f + 0.62f * glow).coerceIn(0f, 0.98f)
-            Text(
-                text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
-                fontSize = fontSizeSp, lineHeight = lineHeightSp,
-                maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                style = TextStyle(
-                    brush = Brush.linearGradient(listOf(Color.White.copy(alpha = rimAlpha), tint.copy(alpha = (rimAlpha * 0.38f).coerceIn(0f, 0.65f)), Color.White.copy(alpha = (rimAlpha * 0.96f).coerceIn(0f, 1f)))),
-                    drawStyle = Stroke(width = borderStrokePx, join = StrokeJoin.Round)
-                )
-            )
         }
     }
 }

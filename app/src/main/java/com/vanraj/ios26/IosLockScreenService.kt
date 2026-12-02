@@ -73,7 +73,7 @@ object LockNotificationStore {
     }
 
     fun sendTestNotification(context: Context) {
-        val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+        val fmt = SimpleDateFormat("h:mm", Locale.getDefault())
         val item = LockNotificationItem(
             key = "ios26_local_test_${System.currentTimeMillis()}",
             pkg = context.packageName,
@@ -93,7 +93,7 @@ object LockNotificationStore {
 
     fun syncFromService(context: Context, active: Array<StatusBarNotification>?) {
         val pm = context.packageManager
-        val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+        val fmt = SimpleDateFormat("h:mm", Locale.getDefault())
         val seen = HashSet<String>()
         val items = (active ?: emptyArray())
             .sortedByDescending { it.postTime }
