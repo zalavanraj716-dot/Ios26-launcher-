@@ -19,6 +19,9 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.compose.runtime.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
 
 @Immutable
 data class LiveSystemStates(
@@ -241,11 +244,21 @@ object SystemToggleController {
 @Composable
 fun rememberLiveSystemStates(activePolling: Boolean = true): LiveSystemStates {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var state by remember { mutableStateOf(SystemToggleController.readAllStates(context)) }
+    val scope = rememberCoroutineScope()
+    var state by remember { mutableStateOf(LiveSystemStates()) }
+
+    fun refreshAsync() {
+        scope.launch {
+            val next = withContext(Dispatchers.IO) { SystemToggleController.readAllStates(context) }
+            if (next != state) state = next
+        }
+    }
+
+    LaunchedEffect(Unit) { refreshAsync() }
 
     DisposableEffect(context) {
         val handler = Handler(Looper.getMainLooper())
-        val refresh = { state = SystemToggleController.readAllStates(context) }
+        val refresh = { refreshAsync() }
 
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, i: Intent?) = refresh()
@@ -287,8 +300,9 @@ fun rememberLiveSystemStates(activePolling: Boolean = true): LiveSystemStates {
 
     LaunchedEffect(activePolling) {
         while (activePolling) {
-            state = SystemToggleController.readAllStates(context)
-            delay(1500L)
+            val next = withContext(Dispatchers.IO) { SystemToggleController.readAllStates(context) }
+            if (next != state) state = next
+            delay(2400L)
         }
     }
     return state

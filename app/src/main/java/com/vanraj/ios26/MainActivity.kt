@@ -49,6 +49,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.roundToInt
+import androidx.compose.ui.draw.drawBehind
 
 @Immutable
 data class HomeAppItem(
@@ -99,8 +101,24 @@ class MainActivity : ComponentActivity() {
         val startLocked = (km?.isKeyguardLocked == true) || (intent?.getBooleanExtra("extra_show_lock", false) == true)
         intent?.removeExtra("extra_show_lock")
 
+        requestHighRefreshRate()
         enableEdgeToEdge()
         setContent { Ios26LauncherRoot(initialLocked = startLocked) }
+    }
+
+
+    @Suppress("DEPRECATION")
+    private fun requestHighRefreshRate() {
+        runCatching {
+            val disp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay
+            val bestMode = disp?.supportedModes?.maxByOrNull { it.refreshRate }
+            if (bestMode != null && bestMode.refreshRate > 60f) {
+                window.attributes = window.attributes.apply {
+                    preferredDisplayModeId = bestMode.modeId
+                    preferredRefreshRate = bestMode.refreshRate
+                }
+            }
+        }
     }
 
     override fun onResume() {
@@ -131,7 +149,7 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
     var torchOn by remember { mutableStateOf(false) }
     ObserveSystemTorch { torchOn = it }
     var homeOverlayOrWidgetOpen by remember { mutableStateOf(false) }
-    var todaySwipeProgress by remember { mutableFloatStateOf(0f) }
+    val todaySwipeState = remember { mutableFloatStateOf(0f) }
     var searchTrigger by remember { mutableIntStateOf(0) }
     var homePressTrigger by remember { mutableIntStateOf(0) }
     var lockUnlockProgress by remember { mutableFloatStateOf(0f) }
@@ -330,34 +348,49 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
         }
     }
 
-    val ccProgress = ccAnim.value.coerceIn(0f, 1f)
-    val ccVisible = ccProgress > 0.005f || ccOverscroll.value != 0f
+    val ccVisible by remember {
+        derivedStateOf { ccAnim.value > 0.005f || ccOverscroll.value != 0f }
+    }
 
-    val modalBlurAlpha by animateFloatAsState(
+    val modalBlurAlphaState = animateFloatAsState(
         targetValue = if (!showLock && !showSettings && homeOverlayOrWidgetOpen && lockState.todayBgBlurDp > 0.5f) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMediumLow),
         label = "todayBlurAlpha"
     )
-    val todayBlurAlpha = if (!showLock && !showSettings && lockState.todayBgBlurDp > 0.5f) {
-        maxOf(todaySwipeProgress, modalBlurAlpha)
-    } else 0f
 
-    // REAL Quick Center behind-icons blur (0.dp during normal Home scroll = 0% GPU cost!)
-    val liveHomeIconBlurDp = if (ccProgress > 0.01f) (lockState.ccIconBlurDp * ccProgress).coerceIn(0f, 60f) else 0f
+    // Quantize behind-icon blur in 3dp steps during Quick Center pull -> 3x fewer Skia shader rebuilds!
+    val liveHomeIconBlurDp by remember(lockState.ccIconBlurDp) {
+        derivedStateOf {
+            val p = ccAnim.value.coerceIn(0f, 1f)
+            if (p <= 0.02f || lockState.ccIconBlurDp <= 0.5f) 0f
+            else ((lockState.ccIconBlurDp * p) / 3f).roundToInt() * 3f
+        }
+    }
 
-    // System blur fallback only when user hasn't picked a custom Home wallpaper
-    val systemBlurDp = when {
-        showLock || showSettings || homeWallImage != null -> 0f
-        ccProgress > 0.01f -> lockState.ccWallpaperBlurDp * ccProgress
-        todayBlurAlpha > 0.01f -> lockState.todayBgBlurDp * todayBlurAlpha
-        else -> 0f
-    }.coerceIn(0f, 80f)
-
-    LaunchedEffect(systemBlurDp.toInt()) {
+    // System window blur fallback ONLY when user has no custom Home wallpaper (zero root recomposition!)
+    LaunchedEffect(showLock, showSettings, homeWallImage != null, lockState.todayBgBlurDp.toInt(), lockState.ccWallpaperBlurDp.toInt()) {
         val activity = context as? Activity ?: return@LaunchedEffect
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@LaunchedEffect
+        if (showLock || showSettings || homeWallImage != null) {
             runCatching {
-                val px = (systemBlurDp * context.resources.displayMetrics.density).toInt().coerceIn(0, 150)
+                activity.window.setBackgroundBlurRadius(0)
+                activity.window.attributes = activity.window.attributes.apply { blurBehindRadius = 0 }
+                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            }
+            return@LaunchedEffect
+        }
+        snapshotFlow {
+            val ccP = ccAnim.value.coerceIn(0f, 1f)
+            val tP = maxOf(todaySwipeState.floatValue, modalBlurAlphaState.value).coerceIn(0f, 1f)
+            val dp = when {
+                ccP > 0.01f -> lockState.ccWallpaperBlurDp * ccP
+                tP > 0.01f -> lockState.todayBgBlurDp * tP
+                else -> 0f
+            }.coerceIn(0f, 80f)
+            (dp / 3f).roundToInt() * 3
+        }.collect { qDp ->
+            runCatching {
+                val px = (qDp * context.resources.displayMetrics.density).toInt().coerceIn(0, 150)
                 if (px > 0) {
                     activity.window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                     activity.window.setBackgroundBlurRadius(px)
@@ -393,39 +426,26 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
                     rootH = coords.size.height.toFloat().coerceAtLeast(1f)
                 }
         ) {
-            // Home Screen Wallpaper + Dedicated Pre-Blurred Layers (Fast & 100% Working!)
-            if (homeWallImage != null) {
-                Image(
-                    bitmap = homeWallImage!!,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                if (todayWallBlurredImage != null && todayBlurAlpha > 0.01f) {
-                    Image(
-                        bitmap = todayWallBlurredImage!!,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = todayBlurAlpha }
-                    )
-                }
-                if (ccWallBlurredImage != null && ccProgress > 0.01f && lockState.ccWallpaperBlurDp > 0.5f) {
-                    Image(
-                        bitmap = ccWallBlurredImage!!,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = ccProgress }
-                    )
-                }
-            }
+            // Isolated GPU-only Wallpaper & Pre-Blurred Layers (ZERO recompositions while swiping!)
+            HomeWallpaperBackdropLayer(
+                homeWallImage = homeWallImage,
+                todayWallBlurredImage = todayWallBlurredImage,
+                ccWallBlurredImage = ccWallBlurredImage,
+                todayBlurEnabled = !showLock && !showSettings && lockState.todayBgBlurDp > 0.5f,
+                ccBlurEnabled = !showLock && !showSettings && lockState.ccWallpaperBlurDp > 0.5f,
+                todayAlphaProvider = { maxOf(todaySwipeState.floatValue, modalBlurAlphaState.value) },
+                ccProgressProvider = { ccAnim.value.coerceIn(0f, 1f) }
+            )
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        if (!showLock) Color.Black.copy(alpha = (lockState.wallpaperDimAlpha + 0.14f * ccProgress).coerceIn(0f, 0.72f))
-                        else Color.Transparent
-                    )
+                    .drawBehind {
+                        if (!showLock) {
+                            val a = (lockState.wallpaperDimAlpha + 0.14f * ccAnim.value.coerceIn(0f, 1f)).coerceIn(0f, 0.72f)
+                            if (a > 0.005f) drawRect(Color.Black.copy(alpha = a))
+                        }
+                    }
             ) {
                 AnimatedVisibility(
                     visible = !showLock && !showSettings,
@@ -441,8 +461,9 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
                             // REAL Behind-Icons Blur when Quick Center is open; 0% GPU cost when closed!
                             .conditionalBlur(liveHomeIconBlurDp)
                             .graphicsLayer {
-                                if (ccProgress > 0.005f) {
-                                    val s = 1f - 0.025f * ccProgress
+                                val p = ccAnim.value.coerceIn(0f, 1f)
+                                if (p > 0.005f) {
+                                    val s = 1f - 0.025f * p
                                     scaleX = s
                                     scaleY = s
                                 }
@@ -503,7 +524,7 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
                             onOpenControlCenter = { scope.launch { ccAnim.animateTo(1f, spring(0.82f, Spring.StiffnessMediumLow)) } },
                             onOpenSettings = { showSettings = true },
                             onBackdropBlurRequested = { homeOverlayOrWidgetOpen = it },
-                            onTodaySwipeBlurProgress = { todaySwipeProgress = it },
+                            onTodaySwipeBlurProgress = { todaySwipeState.floatValue = it },
                             searchTrigger = searchTrigger,
                             homePressTrigger = homePressTrigger
                         )
@@ -542,7 +563,7 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
                         onUpdateLockState = updateState,
                         torchOn = torchOn,
                         onToggleTorch = { val next = !torchOn; if (toggleTorchSafe(context, next)) torchOn = next },
-                        progress = ccProgress,
+                        progress = ccAnim.value.coerceIn(0f, 1f),
                         overscrollPx = ccOverscroll.value,
                         onSwipeProgressDrag = { deltaY ->
                             val nextRaw = ccAnim.value * openDistPx + ccOverscroll.value + deltaY
@@ -647,4 +668,50 @@ private fun Drawable.toBitmap128(): ImageBitmap {
     setBounds(0, 0, 128, 128)
     draw(canvas)
     return bmp.asImageBitmap()
+}
+
+@Composable
+private fun HomeWallpaperBackdropLayer(
+    homeWallImage: ImageBitmap?,
+    todayWallBlurredImage: ImageBitmap?,
+    ccWallBlurredImage: ImageBitmap?,
+    todayBlurEnabled: Boolean,
+    ccBlurEnabled: Boolean,
+    todayAlphaProvider: () -> Float,
+    ccProgressProvider: () -> Float
+) {
+    if (homeWallImage == null) return
+    val showToday by remember(todayBlurEnabled) {
+        derivedStateOf { todayBlurEnabled && todayAlphaProvider() > 0.005f }
+    }
+    val showCc by remember(ccBlurEnabled) {
+        derivedStateOf { ccBlurEnabled && ccProgressProvider() > 0.005f }
+    }
+
+    Image(
+        bitmap = homeWallImage,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize()
+    )
+    if (todayWallBlurredImage != null && showToday) {
+        Image(
+            bitmap = todayWallBlurredImage,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                alpha = todayAlphaProvider().coerceIn(0f, 1f)
+            }
+        )
+    }
+    if (ccWallBlurredImage != null && showCc) {
+        Image(
+            bitmap = ccWallBlurredImage,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                alpha = ccProgressProvider().coerceIn(0f, 1f)
+            }
+        )
+    }
 }

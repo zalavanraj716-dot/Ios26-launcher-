@@ -175,6 +175,7 @@ fun HomeScreenView(
     }
     val dockApps = remember(nonFolderApps) { nonFolderApps.take(4) }
     val gridApps = remember(nonFolderApps) { nonFolderApps.drop(4) }
+    val gridIndexMap = remember(gridApps) { gridApps.withIndex().associate { it.value.pkg to it.index } }
 
     val gridCols = lockState.homeGridCols.coerceIn(3, 6)
     val gridRows = lockState.homeGridRows.coerceIn(4, 8)
@@ -392,6 +393,7 @@ fun HomeScreenView(
             )
             HorizontalPager(
                 state = pagerState,
+                beyondViewportPageCount = 1,
                 userScrollEnabled = !editMode,
                 flingBehavior = crispFling,
                 contentPadding = PaddingValues(0.dp),
@@ -436,9 +438,9 @@ fun HomeScreenView(
                                                 lockState = lockState,
                                                 highlighted = hoveredFolderId == folder.id,
                                                 fontFamily = iosMediumFont,
-                                                modifier = Modifier.onGloballyPositioned { coords ->
+                                                modifier = if (editMode) Modifier.onGloballyPositioned { coords ->
                                                     folderBoundsMap[folder.id] = coords.boundsInRoot()
-                                                },
+                                                } else Modifier,
                                                 onClick = {
                                                     val sel = selectedMovePkg
                                                     if (editMode && sel != null && sel !in folderPkgSet) {
@@ -453,8 +455,8 @@ fun HomeScreenView(
                                         }
                                     }
                                 }
-                                items(pageApps, key = { it.pkg }) { app ->
-                                    val gridIdx = gridApps.indexOfFirst { it.pkg == app.pkg }.coerceAtLeast(0)
+                                items(pageApps, key = { it.pkg }, contentType = { "home_app" }) { app ->
+                                    val gridIdx = gridIndexMap[app.pkg] ?: 0
                                     MovableAppTileItem(
                                         app = app,
                                         iconSize = iconSize,
@@ -466,7 +468,7 @@ fun HomeScreenView(
                                         cellHeightPx = cellHeightPx,
                                         screenWidthPx = screenWidthPx,
                                         dockBounds = dockBounds,
-                                        folderBounds = folderBoundsMap.toMap(),
+                                        folderBounds = if (editMode) folderBoundsMap else emptyMap(),
                                         pxDensity = pxDensity,
                                         fontFamily = iosMediumFont,
                                         onEnterEditMode = { editMode = true; selectedMovePkg = app.pkg },
@@ -548,7 +550,7 @@ fun HomeScreenView(
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
                     .zIndex(if (editMode) 15f else 1f)
-                    .onGloballyPositioned { dockBounds = it.boundsInRoot() }
+                    .then(if (editMode) Modifier.onGloballyPositioned { dockBounds = it.boundsInRoot() } else Modifier)
             ) {
                 LiquidGlassSurface(
                     modifier = Modifier.fillMaxWidth().height((dockIconSize + 22.dp).coerceAtLeast(74.dp)),
