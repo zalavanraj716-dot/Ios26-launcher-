@@ -170,7 +170,6 @@ object LockScreenBus {
     val homeTrigger = mutableIntStateOf(0)
     val settingsTrigger = mutableIntStateOf(0)
     val appsRefreshTrigger = mutableIntStateOf(0)
-    val homeReturnTrigger = mutableIntStateOf(0)
 
     @Volatile var activityForeground = false
     @Volatile var overlayActive = false
@@ -191,7 +190,6 @@ object LockScreenBus {
     fun goHome() { homeTrigger.intValue++ }
     fun openSettings() { settingsTrigger.intValue++ }
     fun refreshApps() { appsRefreshTrigger.intValue++ }
-    fun triggerHomeReturn() { homeReturnTrigger.intValue++ }
 }
 
 fun requestSystemUnlock(context: Context, onUnlocked: () -> Unit) {

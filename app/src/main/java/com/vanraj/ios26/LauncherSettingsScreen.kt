@@ -562,35 +562,7 @@ fun LauncherSettingsScreen(
                         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Home Screen Icon Size: " + lockState.iconSizeDp.toInt().toString() + "dp", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
                             Slider(lockState.iconSizeDp, { previewMode = "icons"; onUpdateLockState(lockState.copy(iconSizeDp = it.coerceIn(32f, 84f))) }, valueRange = 32f..84f)
-                                                                                                                                            Text("Liquid Glass Customize (Watch Style)", color = Color(0xFF64D2FF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            Text("Glass Liquid Refraction: " + (lockState.uiLiquidAmount * 100).toInt().toString() + "%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Slider(lockState.uiLiquidAmount, { previewMode = "icons"; onUpdateLockState(lockState.copy(uiLiquidAmount = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
-
-                            Text("Glass Frosted Blur: " + (lockState.uiFrostedAmount * 100).toInt().toString() + "%", color = Color(0xFFE5F4FF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Slider(lockState.uiFrostedAmount, { previewMode = "icons"; onUpdateLockState(lockState.copy(uiFrostedAmount = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
-
-                            Text("Glass Surface Shadow: " + (lockState.uiGlassShadow * 100).toInt().toString() + "%", color = Color(0xFFFFD60A), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Slider(lockState.uiGlassShadow, { previewMode = "icons"; onUpdateLockState(lockState.copy(uiGlassShadow = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
-
-                            Text("Glass Edge Smoothness: " + (lockState.uiEdgeSmooth * 100).toInt().toString() + "%", color = Color(0xFF9BE7FF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Slider(lockState.uiEdgeSmooth, { previewMode = "icons"; onUpdateLockState(lockState.copy(uiEdgeSmooth = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                listOf(0x00FFFFFFL, 0xFF8BE4FFL, 0xFFFFB6D9L, 0xFFFFE58FL, 0xFF8CFFB8L, 0xFF20242EL).forEach { tintVal ->
-                                    val c = if (tintVal == 0x00FFFFFFL) Color.White else Color(tintVal)
-                                    val sel = lockState.uiGlassTintArgb == tintVal
-                                    Box(
-                                        modifier = Modifier
-                                            .size(if (sel) 28.dp else 23.dp)
-                                            .clip(CircleShape)
-                                            .background(c)
-                                            .border(if (sel) 2.5.dp else 1.dp, if (sel) Color(0xFF0A84FF) else Color.White.copy(0.6f), CircleShape)
-                                            .clickable { previewMode = "icons"; onUpdateLockState(lockState.copy(uiGlassTintArgb = tintVal)) }
-                                    )
-                                }
-                            }
-
-                            Text("Wallpaper Brightness (iPhone Vivid): " + (lockState.wallpaperBrightness * 100).toInt().toString() + "%", color = Color(0xFFFFD60A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                                                                                Text("Wallpaper Brightness (iPhone Vivid): " + (lockState.wallpaperBrightness * 100).toInt().toString() + "%", color = Color(0xFFFFD60A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Slider(lockState.wallpaperBrightness, { previewMode = "icons"; onUpdateLockState(lockState.copy(wallpaperBrightness = it.coerceIn(0.80f, 1.40f))) }, valueRange = 0.80f..1.40f)
 
                             Text("App Icons Brightness (iPhone Pop): " + (lockState.iconBrightness * 100).toInt().toString() + "%", color = Color(0xFF64D2FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)

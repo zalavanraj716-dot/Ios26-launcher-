@@ -1,5 +1,4 @@
 package com.vanraj.ios26
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.runtime.compositionLocalOf
@@ -134,12 +133,7 @@ data class LockCustomState(
     val clockLiquidAmount: Float = 0.78f,
     val clockFrostedAmount: Float = 0.30f,
     val clockDropDepth: Float = 0.78f,
-    val clockEdgeSmooth: Float = 0.55f,
-    val uiLiquidAmount: Float = 0.72f,
-    val uiFrostedAmount: Float = 0.36f,
-    val uiGlassShadow: Float = 0.58f,
-    val uiEdgeSmooth: Float = 0.55f,
-    val uiGlassTintArgb: Long = 0x00FFFFFFL
+    val clockEdgeSmooth: Float = 0.55f
 )
 
 object LauncherPrefs {
@@ -211,12 +205,7 @@ object LauncherPrefs {
             clockLiquidAmount = p.getFloat("clockLiquidAmount", 0.78f).coerceIn(0f, 1f),
             clockFrostedAmount = p.getFloat("clockFrostedAmount", 0.30f).coerceIn(0f, 1f),
             clockDropDepth = p.getFloat("clockDropDepth", 0.78f).coerceIn(0f, 1f),
-            clockEdgeSmooth = p.getFloat("clockEdgeSmooth", 0.55f).coerceIn(0f, 1f),
-            uiLiquidAmount = p.getFloat("uiLiquidAmount", 0.72f).coerceIn(0f, 1f),
-            uiFrostedAmount = p.getFloat("uiFrostedAmount", 0.36f).coerceIn(0f, 1f),
-            uiGlassShadow = p.getFloat("uiGlassShadow", 0.58f).coerceIn(0f, 1f),
-            uiEdgeSmooth = p.getFloat("uiEdgeSmooth", 0.55f).coerceIn(0f, 1f),
-            uiGlassTintArgb = p.getLong("uiGlassTintArgb", 0x00FFFFFFL)
+            clockEdgeSmooth = p.getFloat("clockEdgeSmooth", 0.55f).coerceIn(0f, 1f)
         )
     }
 
@@ -286,11 +275,6 @@ object LauncherPrefs {
             .putFloat("clockFrostedAmount", s.clockFrostedAmount.coerceIn(0f, 1f))
             .putFloat("clockDropDepth", s.clockDropDepth.coerceIn(0f, 1f))
             .putFloat("clockEdgeSmooth", s.clockEdgeSmooth.coerceIn(0f, 1f))
-            .putFloat("uiLiquidAmount", s.uiLiquidAmount.coerceIn(0f, 1f))
-            .putFloat("uiFrostedAmount", s.uiFrostedAmount.coerceIn(0f, 1f))
-            .putFloat("uiGlassShadow", s.uiGlassShadow.coerceIn(0f, 1f))
-            .putFloat("uiEdgeSmooth", s.uiEdgeSmooth.coerceIn(0f, 1f))
-            .putLong("uiGlassTintArgb", s.uiGlassTintArgb)
             .putBoolean("iosBrightResetV1", true)
             .apply()
     }
@@ -601,19 +585,6 @@ fun LiquidGlassSurface(
     onLongClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val _uiLiq = LocalUiLiquidAmount.current
-    val _uiFrost = LocalUiFrostedAmount.current
-    val _uiShadow = LocalUiGlassShadow.current
-    val _effModifier = if (_uiShadow > 0.04f) modifier.shadow(elevation = (9f * _uiShadow).dp, shape = RoundedCornerShape(cornerRadius), clip = false, ambientColor = Color.Black.copy(alpha = 0.18f * _uiShadow), spotColor = Color.Black.copy(alpha = 0.26f * _uiShadow)) else modifier
-    val _effGlassAlpha = (glassAlpha * (0.36f + _uiFrost * 1.32f)).coerceIn(0.03f, 0.74f)
-    val _effBorderAlpha = (borderAlpha * (0.40f + _uiLiq * 0.96f)).coerceIn(0.08f, 0.98f)
-    LiquidGlassSurfaceCore(modifier = _effModifier, cornerRadius = cornerRadius, glassAlpha = _effGlassAlpha, blurRadius = blurRadius, borderAlpha = _effBorderAlpha, activeWhite = activeWhite, tintColor = tintColor, onClick = onClick, onLongClick = onLongClick, content = content)
-}
-
-@Composable
-private fun LiquidGlassSurfaceCore(modifier: Modifier, cornerRadius: Dp, glassAlpha: Float, blurRadius: Float, borderAlpha: Float, activeWhite: Boolean, tintColor: Color, onClick: (() -> Unit)? = null,
-    onLongClick: (() -> Unit)? = null,
-    content: @Composable BoxScope.() -> Unit) {
     val waterdrop = LocalWaterdropIntensity.current
     val refraction = LocalWaterdropRefraction.current
     val strength = LocalWaterdropStrength.current
@@ -869,9 +840,3 @@ fun rememberIphoneIconVividFilter(brightness: Float): ColorFilter {
         ColorFilter.colorMatrix(cm)
     }
 }
-
-val LocalUiLiquidAmount = compositionLocalOf { 0.72f }
-val LocalUiFrostedAmount = compositionLocalOf { 0.36f }
-val LocalUiGlassShadow = compositionLocalOf { 0.58f }
-val LocalUiEdgeSmooth = compositionLocalOf { 0.55f }
-val LocalUiGlassTintArgb = compositionLocalOf { 0x00FFFFFFL }
