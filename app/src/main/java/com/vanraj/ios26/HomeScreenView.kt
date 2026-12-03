@@ -1,23 +1,19 @@
 package com.vanraj.ios26
 
+import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.KeyboardActions
+import android.view.View
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -39,6 +35,8 @@ import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
@@ -47,26 +45,33 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -139,6 +144,7 @@ fun HomeScreenView(
     homePressTrigger: Int = 0
 ) {
     val context = LocalContext.current
+    val rootView = LocalView.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val pxDensity = LocalDensity.current.density
@@ -153,11 +159,62 @@ fun HomeScreenView(
     var folderEditMode by remember { mutableStateOf(false) }
     var showAddAppToFolderPicker by remember { mutableStateOf(false) }
 
+    // iPhone 18 Pro Max Rubber-Band Home Screen App Open/Close Spring
+    val homeRubberScale = remember { Animatable(1f) }
+    val homeRubberAlpha = remember { Animatable(1f) }
+    var launchingApp by remember { mutableStateOf<HomeAppItem?>(null) }
+    var launchingRect by remember { mutableStateOf(Rect.Zero) }
+    val launchGhostProgress = remember { Animatable(0f) }
+
+    val homeReturnTick = LockScreenBus.homeReturnTrigger.intValue
+    LaunchedEffect(homeReturnTick) {
+        if (homeReturnTick > 0) {
+            launchingApp = null
+            homeRubberScale.snapTo(1.072f)
+            homeRubberAlpha.snapTo(0.86f)
+            launch {
+                homeRubberScale.animateTo(
+                    1f,
+                    spring(dampingRatio = 0.62f, stiffness = (350f * lockState.animationSpeed).coerceIn(240f, 650f))
+                )
+            }
+            launch {
+                homeRubberAlpha.animateTo(1f, tween(210))
+            }
+        }
+    }
+
+    fun launchWithIosRubberBand(app: HomeAppItem, iconRect: Rect) {
+        scope.launch {
+            launchingApp = app
+            launchingRect = iconRect
+            launchGhostProgress.snapTo(0f)
+            launch { launchGhostProgress.animateTo(1f, tween(190)) }
+            launch {
+                homeRubberScale.animateTo(
+                    0.935f,
+                    spring(dampingRatio = 0.68f, stiffness = (540f * lockState.animationSpeed).coerceIn(360f, 900f))
+                )
+            }
+            launch { homeRubberAlpha.animateTo(0.85f, tween(120)) }
+            delay(50L)
+            launchPackageFromRect(context, rootView, app.pkg, iconRect)
+            delay(280L)
+            launchingApp = null
+            homeRubberScale.animateTo(1f, spring(dampingRatio = 0.65f, stiffness = 380f))
+            homeRubberAlpha.animateTo(1f, tween(160))
+        }
+    }
+
+    // Proper iPhone Root-Level Floating Cross-Page Drag State
     var editMode by remember { mutableStateOf(false) }
     var selectedMovePkg by remember { mutableStateOf<String?>(null) }
-    var activeDragPkg by remember { mutableStateOf<String?>(null) }
-    var activeDragScreenX by remember { mutableFloatStateOf(-1f) }
+    var floatingDragApp by remember { mutableStateOf<HomeAppItem?>(null) }
+    var floatingDragPos by remember { mutableStateOf(Offset.Zero) }
+    var dragFromDock by remember { mutableStateOf(false) }
     var hoveredFolderId by remember { mutableStateOf<String?>(null) }
+    var hoveredDockSlot by remember { mutableIntStateOf(-1) }
+    var rootBoxOrigin by remember { mutableStateOf(Offset.Zero) }
     var dockBounds by remember { mutableStateOf(Rect.Zero) }
     var gridBounds by remember { mutableStateOf(Rect.Zero) }
     val folderBoundsMap = remember { mutableStateMapOf<String, Rect>() }
@@ -212,7 +269,6 @@ fun HomeScreenView(
     }
     val dockApps = remember(nonFolderApps) { nonFolderApps.take(4) }
     val gridApps = remember(nonFolderApps) { nonFolderApps.drop(4) }
-    val gridIndexMap = remember(gridApps) { gridApps.withIndex().associate { it.value.pkg to it.index } }
 
     val gridCols = lockState.homeGridCols.coerceIn(3, 6)
     val gridRows = lockState.homeGridRows.coerceIn(4, 8)
@@ -239,10 +295,14 @@ fun HomeScreenView(
             showAddAppToFolderPicker = false
             editMode = false
             selectedMovePkg = null
-            activeDragPkg = null
+            floatingDragApp = null
+            hoveredFolderId = null
+            hoveredDockSlot = -1
             if (pagerState.currentPage != 1 && totalPages > 1) {
                 pagerState.animateScrollToPage(1)
             }
+            homeRubberScale.snapTo(1.045f)
+            homeRubberScale.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 360f))
         }
     }
 
@@ -356,24 +416,28 @@ fun HomeScreenView(
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
+            .onGloballyPositioned { rootBoxOrigin = it.positionInRoot() }
     ) {
         val screenWidthPx = maxWidth.value * pxDensity
-        val edgeZonePx = 42f * pxDensity
+        val edgeZonePx = 46f * pxDensity
 
-        // Auto-flip to previous/next Home page while holding a dragged icon at screen edge!
+        // Continuous iPhone-style edge auto-flip while holding dragged icon near left/right edge
         val edgeDir = when {
-            activeDragPkg == null || activeDragScreenX < 0f -> 0
-            activeDragScreenX < edgeZonePx && pagerState.currentPage > 1 -> -1
-            activeDragScreenX > screenWidthPx - edgeZonePx && pagerState.currentPage < homePages.size -> 1
+            floatingDragApp == null -> 0
+            floatingDragPos.x - rootBoxOrigin.x < edgeZonePx && pagerState.currentPage > 1 -> -1
+            floatingDragPos.x - rootBoxOrigin.x > screenWidthPx - edgeZonePx && pagerState.currentPage < homePages.size -> 1
             else -> 0
         }
-        LaunchedEffect(activeDragPkg, edgeDir, pagerState.currentPage) {
-            if (activeDragPkg != null && edgeDir != 0) {
-                delay(460L)
-                val targetPage = (pagerState.currentPage + edgeDir).coerceIn(1, homePages.size)
-                if (targetPage != pagerState.currentPage) {
+        LaunchedEffect(floatingDragApp?.pkg, edgeDir) {
+            if (floatingDragApp != null && edgeDir != 0) {
+                var firstFlip = true
+                while (true) {
+                    delay(if (firstFlip) 340L else 560L)
+                    firstFlip = false
+                    val nextP = (pagerState.currentPage + edgeDir).coerceIn(1, homePages.size)
+                    if (nextP == pagerState.currentPage) break
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    pagerState.animateScrollToPage(targetPage)
+                    pagerState.animateScrollToPage(nextP)
                 }
             }
         }
@@ -395,11 +459,86 @@ fun HomeScreenView(
         val cellWidthPx = ((maxWidth.value - 12f) / gridCols.toFloat()) * pxDensity
         val cellHeightPx = (iconSize.value + labelReserve.value + rowSpacing.value) * pxDensity
 
+        fun hitFolderAt(rootPt: Offset): String? {
+            if (pagerState.currentPage != 1) return null
+            folderBoundsMap.forEach { (fid, rect) ->
+                if (rootPt.x >= rect.left - 14f && rootPt.x <= rect.right + 14f &&
+                    rootPt.y >= rect.top - 14f && rootPt.y <= rect.bottom + 14f
+                ) return fid
+            }
+            return null
+        }
+
+        fun hitDockSlotAt(rootPt: Offset): Int {
+            if (dockBounds == Rect.Zero || rootPt.y < dockBounds.top - 22f * pxDensity) return -1
+            return (((rootPt.x - dockBounds.left) / dockBounds.width.coerceAtLeast(1f)) * 4f).toInt().coerceIn(0, 3)
+        }
+
+        fun targetCellOnCurrentPage(rootPt: Offset): Pair<Int, Int>? {
+            if (gridBounds == Rect.Zero || pagerState.currentPage !in 1..homePages.size) return null
+            if (rootPt.y > gridBounds.bottom + 16f * pxDensity) return null
+            val col = ((rootPt.x - gridBounds.left) / cellWidthPx.coerceAtLeast(1f)).toInt().coerceIn(0, gridCols - 1)
+            val row = ((rootPt.y - gridBounds.top) / cellHeightPx.coerceAtLeast(1f)).toInt().coerceIn(0, gridRows - 1)
+            return col to row
+        }
+
+        fun finishFloatingDrop(app: HomeAppItem, fromDock: Boolean, dropPt: Offset) {
+            val hitF = hitFolderAt(dropPt)
+            val hitD = hitDockSlotAt(dropPt)
+            floatingDragApp = null
+            hoveredFolderId = null
+            hoveredDockSlot = -1
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+
+            when {
+                hitF != null -> {
+                    addAppToFolder(app.pkg, hitF)
+                    selectedMovePkg = null
+                }
+                hitD >= 0 -> {
+                    val targetDock = dockApps.getOrNull(hitD)
+                    if (fromDock) {
+                        val curSlot = dockApps.indexOfFirst { it.pkg == app.pkg }
+                        if (curSlot >= 0 && curSlot != hitD && hitD < dockApps.size) {
+                            val list = dockApps.toMutableList()
+                            val moved = list.removeAt(curSlot)
+                            list.add(hitD, moved)
+                            saveLayout(list, gridApps, folders)
+                        }
+                    } else if (targetDock != null && targetDock.pkg != app.pkg) {
+                        swapAnyTwoApps(app.pkg, targetDock.pkg)
+                    }
+                }
+                else -> {
+                    val landedPageIdx = (pagerState.currentPage - 1).coerceIn(0, homePages.lastIndex)
+                    val cell = targetCellOnCurrentPage(dropPt) ?: (0 to 0)
+                    val slotOnPage = cell.second * gridCols + cell.first
+                    val targetGridIdx = if (landedPageIdx == 0) {
+                        (slotOnPage - p1PrefixCount).coerceIn(0, (p1Cap - 1).coerceAtLeast(0))
+                    } else {
+                        p1Cap + (landedPageIdx - 1) * pageCapacity + slotOnPage
+                    }
+                    if (fromDock) {
+                        val targetApp = gridApps.getOrNull(targetGridIdx.coerceIn(0, gridApps.lastIndex.coerceAtLeast(0)))
+                        if (targetApp != null) swapAnyTwoApps(app.pkg, targetApp.pkg)
+                    } else {
+                        moveGridAppToIndex(app.pkg, targetGridIdx)
+                    }
+                }
+            }
+        }
+
         Column(
-            modifier = Modifier.fillMaxSize().padding(vertical = 2.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(vertical = 2.dp)
+                .graphicsLayer {
+                    scaleX = homeRubberScale.value
+                    scaleY = homeRubberScale.value
+                    alpha = homeRubberAlpha.value
+                },
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top Edit Action Bar: Uninstall, + Folder, < Page, Page >, Done
             if (editMode) {
                 val selApp = selectedMovePkg?.let { byPkg[it] }
                 Row(
@@ -445,14 +584,15 @@ fun HomeScreenView(
                                 }
                             }
                         } else {
-                            Text("Hold & drag icon to edge to switch page", color = Color.White, fontSize = 11.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.SemiBold)
+                            Text("Drag icon to screen edge to switch page", color = Color.White, fontSize = 11.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     LiquidGlassSurface(cornerRadius = 16.dp, glassAlpha = 0.30f, borderAlpha = 0.74f, onClick = {
                         editMode = false
                         selectedMovePkg = null
-                        activeDragPkg = null
+                        floatingDragApp = null
                         hoveredFolderId = null
+                        hoveredDockSlot = -1
                     }) {
                         Text("Done", color = Color.White, fontSize = 12.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                     }
@@ -473,8 +613,8 @@ fun HomeScreenView(
             )
             HorizontalPager(
                 state = pagerState,
-                beyondViewportPageCount = 1,
-                userScrollEnabled = !editMode && activeDragPkg == null,
+                beyondViewportPageCount = if (floatingDragApp != null) homePages.size.coerceIn(1, 6) else 1,
+                userScrollEnabled = !editMode && floatingDragApp == null,
                 flingBehavior = crispFling,
                 contentPadding = PaddingValues(0.dp),
                 pageSpacing = 0.dp,
@@ -482,13 +622,13 @@ fun HomeScreenView(
                     .weight(1f)
                     .fillMaxWidth()
                     .onGloballyPositioned { gridBounds = it.boundsInRoot() }
-                    .then(if (activeDragPkg == null) Modifier.clipToBounds() else Modifier)
+                    .clipToBounds()
             ) { page ->
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 4.dp)
-                        .then(if (activeDragPkg == null) Modifier.clipToBounds() else Modifier)
+                        .clipToBounds()
                 ) {
                     when {
                         page == 0 -> {
@@ -528,9 +668,9 @@ fun HomeScreenView(
                                                 lockState = lockState,
                                                 highlighted = hoveredFolderId == folder.id,
                                                 fontFamily = iosMediumFont,
-                                                modifier = if (editMode) Modifier.onGloballyPositioned { coords ->
+                                                modifier = Modifier.onGloballyPositioned { coords ->
                                                     folderBoundsMap[folder.id] = coords.boundsInRoot()
-                                                } else Modifier,
+                                                },
                                                 onClick = {
                                                     val sel = selectedMovePkg
                                                     if (editMode && sel != null && sel !in folderPkgSet) {
@@ -546,21 +686,14 @@ fun HomeScreenView(
                                     }
                                 }
                                 items(pageApps, key = { it.pkg }, contentType = { "home_app" }) { app ->
-                                    val startPageIdx = remember(app.pkg, pagerState.currentPage) {
-                                        (pagerState.currentPage - 1).coerceIn(0, homePages.lastIndex)
-                                    }
                                     MovableAppTileItem(
                                         app = app,
                                         iconSize = iconSize,
                                         showLabel = lockState.showAppLabels,
                                         useIphoneIcons = lockState.useIphoneIcons,
                                         editMode = editMode,
+                                        isBeingDragged = floatingDragApp?.pkg == app.pkg,
                                         selectedForSwap = selectedMovePkg == app.pkg,
-                                        cellWidthPx = cellWidthPx,
-                                        cellHeightPx = cellHeightPx,
-                                        dockBounds = dockBounds,
-                                        folderBounds = if (editMode) folderBoundsMap else emptyMap(),
-                                        pxDensity = pxDensity,
                                         fontFamily = iosMediumFont,
                                         onEnterEditMode = { editMode = true; selectedMovePkg = app.pkg },
                                         onUninstallClick = {
@@ -568,12 +701,22 @@ fun HomeScreenView(
                                             selectedMovePkg = null
                                             uninstallPackage(context, app.pkg)
                                         },
-                                        onDragScreenXChanged = { sx ->
-                                            activeDragPkg = if (sx >= 0f) app.pkg else null
-                                            activeDragScreenX = sx
+                                        onStartFloatingDrag = { rootCenter ->
+                                            floatingDragApp = app
+                                            dragFromDock = false
+                                            floatingDragPos = rootCenter
+                                            hoveredFolderId = hitFolderAt(rootCenter)
+                                            hoveredDockSlot = hitDockSlotAt(rootCenter)
                                         },
-                                        onHoverFolderChanged = { hoveredFolderId = it },
-                                        onTap = {
+                                        onUpdateFloatingDrag = { rootCenter ->
+                                            floatingDragPos = rootCenter
+                                            hoveredFolderId = hitFolderAt(rootCenter)
+                                            hoveredDockSlot = hitDockSlotAt(rootCenter)
+                                        },
+                                        onEndFloatingDrag = { rootCenter ->
+                                            finishFloatingDrop(app, false, rootCenter)
+                                        },
+                                        onTap = { bounds ->
                                             if (editMode) {
                                                 if (selectedMovePkg == null) selectedMovePkg = app.pkg
                                                 else if (selectedMovePkg == app.pkg) selectedMovePkg = null
@@ -582,39 +725,7 @@ fun HomeScreenView(
                                                     selectedMovePkg = null
                                                 }
                                             } else {
-                                                launchPackage(context, app.pkg)
-                                            }
-                                        },
-                                        onDropToFolder = { fid ->
-                                            hoveredFolderId = null
-                                            addAppToFolder(app.pkg, fid)
-                                            selectedMovePkg = null
-                                        },
-                                        onDropToDockSlot = { dockSlot ->
-                                            hoveredFolderId = null
-                                            val targetDock = dockApps.getOrNull(dockSlot)
-                                            if (targetDock != null) swapAnyTwoApps(app.pkg, targetDock.pkg)
-                                        },
-                                        onDropAtScreenPos = { dropX, dropY, dCol, dRow ->
-                                            hoveredFolderId = null
-                                            val landedPageIdx = (pagerState.currentPage - 1).coerceIn(0, homePages.lastIndex)
-                                            if (landedPageIdx != startPageIdx) {
-                                                // Dropped onto a NEW page after edge auto-flip!
-                                                val relX = (dropX - gridBounds.left).coerceAtLeast(0f)
-                                                val relY = (dropY - gridBounds.top).coerceAtLeast(0f)
-                                                val col = (relX / cellWidthPx.coerceAtLeast(1f)).toInt().coerceIn(0, gridCols - 1)
-                                                val row = (relY / cellHeightPx.coerceAtLeast(1f)).toInt().coerceIn(0, gridRows - 1)
-                                                val slotOnPage = row * gridCols + col
-                                                val targetGridIdx = if (landedPageIdx == 0) {
-                                                    (slotOnPage - p1PrefixCount).coerceIn(0, p1Cap - 1)
-                                                } else {
-                                                    p1Cap + (landedPageIdx - 1) * pageCapacity + slotOnPage
-                                                }
-                                                moveGridAppToIndex(app.pkg, targetGridIdx)
-                                            } else {
-                                                val curIdx = gridIndexMap[app.pkg] ?: 0
-                                                val deltaSlots = dRow * gridCols + dCol
-                                                if (deltaSlots != 0) moveGridAppToIndex(app.pkg, curIdx + deltaSlots)
+                                                launchWithIosRubberBand(app, bounds)
                                             }
                                         }
                                     )
@@ -629,7 +740,7 @@ fun HomeScreenView(
                                 fontFamily = iosSemiFont,
                                 onOpenSearch = { showSearch = true },
                                 onOpenFolder = { activeLibraryFolder = it },
-                                onLaunchApp = { launchPackage(context, it) }
+                                onLaunchApp = { appItem, rect -> launchWithIosRubberBand(appItem, rect) }
                             )
                         }
                     }
@@ -662,7 +773,7 @@ fun HomeScreenView(
                     .fillMaxWidth()
                     .padding(horizontal = 8.dp)
                     .zIndex(if (editMode) 15f else 1f)
-                    .then(if (editMode) Modifier.onGloballyPositioned { dockBounds = it.boundsInRoot() } else Modifier)
+                    .onGloballyPositioned { dockBounds = it.boundsInRoot() }
             ) {
                 LiquidGlassSurface(
                     modifier = Modifier.fillMaxWidth().height((dockIconSize + 22.dp).coerceAtLeast(74.dp)),
@@ -679,16 +790,30 @@ fun HomeScreenView(
                                 iconSize = dockIconSize,
                                 useIphoneIcons = lockState.useIphoneIcons,
                                 editMode = editMode,
+                                isBeingDragged = floatingDragApp?.pkg == app.pkg,
+                                isDropTarget = floatingDragApp != null && hoveredDockSlot == slotIdx,
                                 selectedForSwap = selectedMovePkg == app.pkg,
-                                slotWidthPx = (dockBounds.width / 4f).coerceAtLeast(60f * pxDensity),
-                                pxDensity = pxDensity,
                                 onEnterEditMode = { editMode = true; selectedMovePkg = app.pkg },
                                 onUninstallClick = {
                                     editMode = false
                                     selectedMovePkg = null
                                     uninstallPackage(context, app.pkg)
                                 },
-                                onTap = {
+                                onStartFloatingDrag = { rootCenter ->
+                                    floatingDragApp = app
+                                    dragFromDock = true
+                                    floatingDragPos = rootCenter
+                                    hoveredDockSlot = hitDockSlotAt(rootCenter)
+                                },
+                                onUpdateFloatingDrag = { rootCenter ->
+                                    floatingDragPos = rootCenter
+                                    hoveredFolderId = hitFolderAt(rootCenter)
+                                    hoveredDockSlot = hitDockSlotAt(rootCenter)
+                                },
+                                onEndFloatingDrag = { rootCenter ->
+                                    finishFloatingDrop(app, true, rootCenter)
+                                },
+                                onTap = { bounds ->
                                     if (editMode) {
                                         if (selectedMovePkg != null && selectedMovePkg != app.pkg) {
                                             swapAnyTwoApps(selectedMovePkg!!, app.pkg)
@@ -699,22 +824,8 @@ fun HomeScreenView(
                                             selectedMovePkg = app.pkg
                                         }
                                     } else {
-                                        launchPackage(context, app.pkg)
+                                        launchWithIosRubberBand(app, bounds)
                                     }
-                                },
-                                onDragHorizontalSlot = { dSlot ->
-                                    val nextSlot = (slotIdx + dSlot).coerceIn(0, (dockApps.size - 1).coerceAtLeast(0))
-                                    if (nextSlot != slotIdx) {
-                                        val list = dockApps.toMutableList()
-                                        val item = list.removeAt(slotIdx)
-                                        list.add(nextSlot, item)
-                                        saveLayout(list, gridApps, folders)
-                                    }
-                                },
-                                onDragUpToHome = {
-                                    val curPageIdx = (pagerState.currentPage - 1).coerceIn(0, (homePages.size - 1).coerceAtLeast(0))
-                                    val targetHomeApp = homePages.getOrNull(curPageIdx)?.lastOrNull() ?: gridApps.firstOrNull()
-                                    if (targetHomeApp != null) swapAnyTwoApps(app.pkg, targetHomeApp.pkg)
                                 }
                             )
                         }
@@ -723,34 +834,79 @@ fun HomeScreenView(
             }
         }
 
-        // Visual Left/Right Page Flip Indicator while dragging an icon near screen edges
-        if (activeDragPkg != null && homePages.size > 1) {
-            if (pagerState.currentPage > 1) {
+        // TARGET DROP CELL HIGHLIGHT + EDGE AUTO-FLIP GLOW + FLOATING GHOST ICON
+        floatingDragApp?.let { dragApp ->
+            val targetCell = if (hoveredFolderId == null && hoveredDockSlot < 0) targetCellOnCurrentPage(floatingDragPos) else null
+            if (targetCell != null && gridBounds != Rect.Zero) {
+                val cx = (gridBounds.left - rootBoxOrigin.x) + targetCell.first * cellWidthPx + (cellWidthPx - iconSize.value * pxDensity) * 0.5f
+                val cy = (gridBounds.top - rootBoxOrigin.y) + targetCell.second * cellHeightPx + 4f * pxDensity
                 Box(
                     modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 4.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (edgeDir == -1) Color(0xFF0A84FF) else Color.Black.copy(alpha = 0.45f))
-                        .padding(horizontal = 8.dp, vertical = 14.dp)
-                ) {
-                    Text("<", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        .zIndex(80f)
+                        .graphicsLayer { translationX = cx; translationY = cy }
+                        .size(iconSize)
+                        .clip(RoundedCornerShape((iconSize.value * 0.23f).dp))
+                        .background(Color.White.copy(alpha = 0.22f))
+                        .border(2.dp, Color(0xFF64D2FF), RoundedCornerShape((iconSize.value * 0.23f).dp))
+                )
+            }
+
+            if (homePages.size > 1) {
+                if (pagerState.currentPage > 1) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart).zIndex(90f).padding(start = 4.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (edgeDir == -1) Color(0xFF0A84FF) else Color.Black.copy(alpha = 0.42f))
+                            .padding(horizontal = 9.dp, vertical = 18.dp)
+                    ) { Text("<", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+                }
+                if (pagerState.currentPage < homePages.size) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd).zIndex(90f).padding(end = 4.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (edgeDir == 1) Color(0xFF0A84FF) else Color.Black.copy(alpha = 0.42f))
+                            .padding(horizontal = 9.dp, vertical = 18.dp)
+                    ) { Text(">", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
                 }
             }
-            if (pagerState.currentPage < homePages.size) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(end = 4.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (edgeDir == 1) Color(0xFF0A84FF) else Color.Black.copy(alpha = 0.45f))
-                        .padding(horizontal = 8.dp, vertical = 14.dp)
-                ) {
-                    Text(">", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                }
+
+            val halfPx = (iconSize.value * pxDensity) * 0.5f
+            Box(
+                modifier = Modifier
+                    .zIndex(120f)
+                    .graphicsLayer {
+                        translationX = (floatingDragPos.x - rootBoxOrigin.x) - halfPx
+                        translationY = (floatingDragPos.y - rootBoxOrigin.y) - halfPx
+                        scaleX = 1.18f; scaleY = 1.18f
+                        rotationZ = -2.2f; alpha = 0.96f
+                    }
+            ) {
+                IosAppIconView(app = dragApp, size = iconSize, useIphoneIcons = lockState.useIphoneIcons)
             }
         }
 
+        // iPhone 18 Pro Max Expanding Icon Launch Ripple Overlay
+        launchingApp?.let { lApp ->
+            if (launchingRect != Rect.Zero) {
+                val p = launchGhostProgress.value
+                val lSize = ((launchingRect.width / pxDensity).coerceIn(36f, 84f)).dp
+                Box(
+                    modifier = Modifier
+                        .zIndex(130f)
+                        .graphicsLayer {
+                            translationX = launchingRect.left - rootBoxOrigin.x
+                            translationY = launchingRect.top - rootBoxOrigin.y
+                            val sc = 1f + p * 1.15f
+                            scaleX = sc; scaleY = sc
+                            alpha = (1f - p).coerceIn(0f, 1f)
+                        }
+                ) {
+                    IosAppIconView(app = lApp, size = lSize, useIphoneIcons = lockState.useIphoneIcons)
+                }
+            }
+        }
         // INTERACTIVE HOME FOLDER DIALOG
         activeHomeFolder?.let { folder ->
             Dialog(onDismissRequest = { activeFolderId = null; folderEditMode = false; showAddAppToFolderPicker = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -813,7 +969,7 @@ fun HomeScreenView(
                                         modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp)
                                     ) {
                                         items(outsideApps, key = { it.pkg }) { outApp ->
-                                            AppTileItem(outApp, folderInsideIconSize, lockState.showAppLabels, lockState.useIphoneIcons, iosMediumFont) {
+                                            AppTileItem(outApp, folderInsideIconSize, lockState.showAppLabels, lockState.useIphoneIcons, iosMediumFont) { _ ->
                                                 addAppToFolder(outApp.pkg, folder.id)
                                             }
                                         }
@@ -841,10 +997,10 @@ fun HomeScreenView(
                                                 fontFamily = iosMediumFont,
                                                 onLongPress = { folderEditMode = true },
                                                 onRemoveOut = { removeAppFromFolder(fApp.pkg, folder.id) },
-                                                onLaunch = {
+                                                onLaunch = { rect ->
                                                     activeFolderId = null
                                                     folderEditMode = false
-                                                    launchPackage(context, fApp.pkg)
+                                                    launchWithIosRubberBand(fApp, rect)
                                                 }
                                             )
                                         }
@@ -876,8 +1032,9 @@ fun HomeScreenView(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 items(folder.apps, key = { it.pkg }) { app ->
-                                    AppTileItem(app, folderInsideIconSize, lockState.showAppLabels, lockState.useIphoneIcons, iosMediumFont) {
-                                        activeLibraryFolder = null; launchPackage(context, app.pkg)
+                                    AppTileItem(app, folderInsideIconSize, lockState.showAppLabels, lockState.useIphoneIcons, iosMediumFont) { rect ->
+                                        activeLibraryFolder = null
+                                        launchWithIosRubberBand(app, rect)
                                     }
                                 }
                             }
@@ -908,16 +1065,9 @@ fun HomeScreenView(
 
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.34f))
-                        .clickable {
-                            keyboardController?.hide()
-                            showSearch = false
-                            searchQuery = ""
-                        }
-                        .statusBarsPadding()
-                        .imePadding()
-                        .padding(18.dp)
+                        .fillMaxSize().background(Color.Black.copy(alpha = 0.34f))
+                        .clickable { keyboardController?.hide(); showSearch = false; searchQuery = "" }
+                        .statusBarsPadding().imePadding().padding(18.dp)
                 ) {
                     LiquidGlassSurface(
                         modifier = Modifier.fillMaxWidth().clickable(enabled = false) {},
@@ -933,33 +1083,25 @@ fun HomeScreenView(
                                 keyboardActions = KeyboardActions(
                                     onSearch = {
                                         filtered.firstOrNull()?.let { app ->
-                                            keyboardController?.hide()
-                                            showSearch = false
-                                            searchQuery = ""
-                                            launchPackage(context, app.pkg)
+                                            keyboardController?.hide(); showSearch = false; searchQuery = ""
+                                            launchWithIosRubberBand(app, Rect.Zero)
                                         }
                                     }
                                 ),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White,
-                                    focusedBorderColor = Color.White.copy(0.75f),
-                                    unfocusedBorderColor = Color.White.copy(0.35f)
+                                    focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                                    focusedBorderColor = Color.White.copy(0.75f), unfocusedBorderColor = Color.White.copy(0.35f)
                                 ),
                                 shape = RoundedCornerShape(18.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(focusRequester)
+                                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
                             )
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(4), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 320.dp)
                             ) {
                                 items(filtered, key = { it.pkg }) { app ->
-                                    AppTileItem(app, iconSize.coerceAtMost(58.dp), true, lockState.useIphoneIcons, iosMediumFont) {
-                                        keyboardController?.hide()
-                                        showSearch = false
-                                        searchQuery = ""
-                                        launchPackage(context, app.pkg)
+                                    AppTileItem(app, iconSize.coerceAtMost(58.dp), true, lockState.useIphoneIcons, iosMediumFont) { rect ->
+                                        keyboardController?.hide(); showSearch = false; searchQuery = ""
+                                        launchWithIosRubberBand(app, rect)
                                     }
                                 }
                             }
@@ -982,10 +1124,10 @@ private fun FolderInsideAppTile(
     fontFamily: androidx.compose.ui.text.font.FontFamily,
     onLongPress: () -> Unit,
     onRemoveOut: () -> Unit,
-    onLaunch: () -> Unit
+    onLaunch: (Rect) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
-    var tilePos by remember { mutableStateOf(Offset.Zero) }
+    var tileBounds by remember { mutableStateOf(Rect.Zero) }
     var dragX by remember(app.pkg, folderEditMode) { mutableFloatStateOf(0f) }
     var dragY by remember(app.pkg, folderEditMode) { mutableFloatStateOf(0f) }
     var dragging by remember(app.pkg, folderEditMode) { mutableStateOf(false) }
@@ -997,14 +1139,13 @@ private fun FolderInsideAppTile(
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier
             .fillMaxWidth()
             .zIndex(if (dragging) 20f else 1f)
-            .onGloballyPositioned { tilePos = it.positionInRoot() }
+            .onGloballyPositioned { tileBounds = it.boundsInRoot() }
             .graphicsLayer {
-                translationX = dragX
-                translationY = dragY
+                translationX = dragX; translationY = dragY
                 val sc = if (dragging) 1.12f else 1f
                 scaleX = sc; scaleY = sc
             }
@@ -1024,37 +1165,29 @@ private fun FolderInsideAppTile(
                                 if (dx * dx + dy * dy > slop * slop) return@withTimeoutOrNull "MOVED"
                             }
                         }
-                        if (early == "UP") { curOnLaunch(); return@awaitEachGesture }
+                        if (early == "UP") { curOnLaunch(tileBounds); return@awaitEachGesture }
                         if (early == "MOVED") return@awaitEachGesture
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         curOnLongPress()
-                        activeDrag = true
-                        dragging = true
+                        activeDrag = true; dragging = true
                     }
                     while (true) {
                         val ev = awaitPointerEvent()
                         val ch = ev.changes.firstOrNull { it.id == down.id }
                         if (ch == null || !ch.pressed) {
                             if (activeDrag) {
-                                val dropY = tilePos.y + dragY + 40f
+                                val dropY = tileBounds.top + dragY + 40f
                                 dragging = false; dragX = 0f; dragY = 0f
                                 if (curBounds != Rect.Zero && (dropY < curBounds.top - 10f || dropY > curBounds.bottom + 10f)) {
                                     curOnRemoveOut()
                                 }
-                            } else {
-                                curOnRemoveOut()
-                            }
+                            } else curOnRemoveOut()
                             break
                         }
                         val step = ch.position - ch.previousPosition
                         val tdx = ch.position.x - startPos.x; val tdy = ch.position.y - startPos.y
-                        if (!activeDrag && tdx * tdx + tdy * tdy > slop * slop) {
-                            activeDrag = true; dragging = true
-                        }
-                        if (activeDrag) {
-                            ch.consume()
-                            dragX += step.x; dragY += step.y
-                        }
+                        if (!activeDrag && tdx * tdx + tdy * tdy > slop * slop) { activeDrag = true; dragging = true }
+                        if (activeDrag) { ch.consume(); dragX += step.x; dragY += step.y }
                     }
                 }
             }
@@ -1064,15 +1197,11 @@ private fun FolderInsideAppTile(
             if (folderEditMode) {
                 Box(
                     modifier = Modifier
-                        .offset(x = 5.dp, y = (-5).dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFFF453A))
-                        .clickable { onRemoveOut() }
+                        .offset(x = 5.dp, y = (-5).dp).clip(CircleShape)
+                        .background(Color(0xFFFF453A)).clickable { onRemoveOut() }
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                     contentAlignment = Alignment.Center
-                ) {
-                    Text("Out", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                }
+                ) { Text("Out", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
             }
         }
         if (showLabel) {
@@ -1087,14 +1216,15 @@ private fun MovableDockTileItem(
     iconSize: Dp,
     useIphoneIcons: Boolean,
     editMode: Boolean,
+    isBeingDragged: Boolean,
+    isDropTarget: Boolean,
     selectedForSwap: Boolean,
-    slotWidthPx: Float,
-    pxDensity: Float,
     onEnterEditMode: () -> Unit,
     onUninstallClick: () -> Unit,
-    onTap: () -> Unit,
-    onDragHorizontalSlot: (Int) -> Unit,
-    onDragUpToHome: () -> Unit
+    onStartFloatingDrag: (Offset) -> Unit,
+    onUpdateFloatingDrag: (Offset) -> Unit,
+    onEndFloatingDrag: (Offset) -> Unit,
+    onTap: (Rect) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val jiggleState = if (editMode) {
@@ -1102,40 +1232,45 @@ private fun MovableDockTileItem(
         j.animateFloat(-2.0f, 2.0f, infiniteRepeatable(tween(135, easing = LinearEasing), RepeatMode.Reverse), label = "dockJiggleDeg")
     } else null
 
-    var dragX by remember(app.pkg, editMode) { mutableFloatStateOf(0f) }
-    var dragY by remember(app.pkg, editMode) { mutableFloatStateOf(0f) }
-    var dragging by remember(app.pkg, editMode) { mutableStateOf(false) }
+    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var pressed by remember { mutableStateOf(false) }
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.89f else if (isDropTarget) 1.09f else if (selectedForSwap && editMode) 1.06f else 1f,
+        animationSpec = spring(dampingRatio = 0.58f, stiffness = 560f),
+        label = "dockPress"
+    )
 
     val curEdit by rememberUpdatedState(editMode)
     val curOnTap by rememberUpdatedState(onTap)
     val curOnEnterEdit by rememberUpdatedState(onEnterEditMode)
-    val curOnHoriz by rememberUpdatedState(onDragHorizontalSlot)
-    val curOnUp by rememberUpdatedState(onDragUpToHome)
+    val curOnStart by rememberUpdatedState(onStartFloatingDrag)
+    val curOnUpdate by rememberUpdatedState(onUpdateFloatingDrag)
+    val curOnEnd by rememberUpdatedState(onEndFloatingDrag)
 
     Box(
         contentAlignment = Alignment.TopStart,
         modifier = Modifier
-            .zIndex(if (dragging) 20f else 1f)
+            .onGloballyPositioned { coords = it }
             .graphicsLayer {
-                translationX = dragX
-                translationY = dragY
-                val sc = if (dragging) 1.15f else if (selectedForSwap) 1.07f else 1f
-                scaleX = sc; scaleY = sc
-                rotationZ = if (editMode && !dragging) (jiggleState?.value ?: 0f) else 0f
+                scaleX = pressScale; scaleY = pressScale
+                alpha = if (isBeingDragged) 0.14f else 1f
+                rotationZ = if (editMode && !isBeingDragged) (jiggleState?.value ?: 0f) else 0f
             }
             .then(
-                if (selectedForSwap && editMode) Modifier.border(2.dp, Color(0xFF64D2FF), RoundedCornerShape((iconSize.value * 0.24f).dp))
+                if ((selectedForSwap && editMode) || isDropTarget) Modifier.border(2.dp, Color(0xFF64D2FF), RoundedCornerShape((iconSize.value * 0.24f).dp))
                 else Modifier
             )
-            .pointerInput(app.pkg, slotWidthPx) {
+            .pointerInput(app.pkg) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val startPos = down.position
                     val slop = viewConfiguration.touchSlop
+                    pressed = true
                     var activeDrag = false
+                    var lastRootPt = coords?.takeIf { it.isAttached }?.localToRoot(startPos) ?: Offset.Zero
 
                     if (!curEdit) {
-                        val early = withTimeoutOrNull(320L) {
+                        val early = withTimeoutOrNull(290L) {
                             while (true) {
                                 val ev = awaitPointerEvent()
                                 val ch = ev.changes.firstOrNull { it.id == down.id }
@@ -1144,56 +1279,53 @@ private fun MovableDockTileItem(
                                 if (dx * dx + dy * dy > slop * slop) return@withTimeoutOrNull "MOVED"
                             }
                         }
-                        if (early == "UP") { curOnTap(); return@awaitEachGesture }
-                        if (early == "MOVED") return@awaitEachGesture
+                        if (early == "UP") {
+                            pressed = false
+                            curOnTap(coords?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero)
+                            return@awaitEachGesture
+                        }
+                        if (early == "MOVED") { pressed = false; return@awaitEachGesture }
+                        pressed = false
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         curOnEnterEdit()
                         activeDrag = true
-                        dragging = true
+                        lastRootPt = coords?.takeIf { it.isAttached }?.localToRoot(startPos) ?: lastRootPt
+                        curOnStart(lastRootPt)
                     }
 
                     while (true) {
                         val ev = awaitPointerEvent()
                         val ch = ev.changes.firstOrNull { it.id == down.id }
                         if (ch == null || !ch.pressed) {
-                            if (activeDrag) {
-                                val upThreshold = -52f * pxDensity
-                                val fx = dragX; val fy = dragY
-                                dragging = false; dragX = 0f; dragY = 0f
-                                if (fy < upThreshold) curOnUp()
-                                else if (abs(fx) > slotWidthPx * 0.45f) curOnHoriz((fx / slotWidthPx).roundToInt())
-                            } else {
-                                curOnTap()
-                            }
+                            pressed = false
+                            if (activeDrag) curOnEnd(lastRootPt)
+                            else curOnTap(coords?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero)
                             break
                         }
-                        val step = ch.position - ch.previousPosition
                         val tdx = ch.position.x - startPos.x; val tdy = ch.position.y - startPos.y
                         if (!activeDrag && tdx * tdx + tdy * tdy > slop * slop) {
-                            activeDrag = true; dragging = true; curOnEnterEdit()
+                            pressed = false; activeDrag = true; curOnEnterEdit()
+                            lastRootPt = coords?.takeIf { it.isAttached }?.localToRoot(ch.position) ?: lastRootPt
+                            curOnStart(lastRootPt)
                         }
                         if (activeDrag) {
                             ch.consume()
-                            dragX += step.x; dragY += step.y
+                            val pt = coords?.takeIf { it.isAttached }?.localToRoot(ch.position)
+                            if (pt != null) { lastRootPt = pt; curOnUpdate(pt) }
                         }
                     }
                 }
             }
     ) {
         IosAppIconView(app = app, size = iconSize, useIphoneIcons = useIphoneIcons)
-        if (editMode && app.canUninstall) {
+        if (editMode && app.canUninstall && !isBeingDragged) {
             Box(
                 modifier = Modifier
-                    .offset(x = (-5).dp, y = (-5).dp)
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFFFF453A))
-                    .border(1.dp, Color.White, CircleShape)
+                    .offset(x = (-5).dp, y = (-5).dp).size(20.dp).clip(CircleShape)
+                    .background(Color(0xFFFF453A)).border(1.dp, Color.White, CircleShape)
                     .clickable { onUninstallClick() },
                 contentAlignment = Alignment.Center
-            ) {
-                Text("-", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, lineHeight = 14.sp)
-            }
+            ) { Text("-", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, lineHeight = 14.sp) }
         }
     }
 }
@@ -1205,21 +1337,15 @@ private fun MovableAppTileItem(
     showLabel: Boolean,
     useIphoneIcons: Boolean,
     editMode: Boolean,
+    isBeingDragged: Boolean,
     selectedForSwap: Boolean,
-    cellWidthPx: Float,
-    cellHeightPx: Float,
-    dockBounds: Rect,
-    folderBounds: Map<String, Rect>,
-    pxDensity: Float,
     fontFamily: androidx.compose.ui.text.font.FontFamily,
     onEnterEditMode: () -> Unit,
     onUninstallClick: () -> Unit,
-    onDragScreenXChanged: (Float) -> Unit,
-    onHoverFolderChanged: (String?) -> Unit,
-    onTap: () -> Unit,
-    onDropToFolder: (String) -> Unit,
-    onDropToDockSlot: (Int) -> Unit,
-    onDropAtScreenPos: (dropX: Float, dropY: Float, dCol: Int, dRow: Int) -> Unit
+    onStartFloatingDrag: (Offset) -> Unit,
+    onUpdateFloatingDrag: (Offset) -> Unit,
+    onEndFloatingDrag: (Offset) -> Unit,
+    onTap: (Rect) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val jiggleState = if (editMode) {
@@ -1227,54 +1353,43 @@ private fun MovableAppTileItem(
         jiggleAnim.animateFloat(-2.0f, 2.0f, infiniteRepeatable(tween(135, easing = LinearEasing), RepeatMode.Reverse), label = "jiggleDeg")
     } else null
 
-    var tilePos by remember { mutableStateOf(Offset.Zero) }
-    var dragX by remember(app.pkg, editMode) { mutableFloatStateOf(0f) }
-    var dragY by remember(app.pkg, editMode) { mutableFloatStateOf(0f) }
-    var dragging by remember(app.pkg, editMode) { mutableStateOf(false) }
+    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var pressed by remember { mutableStateOf(false) }
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.89f else if (selectedForSwap && editMode) 1.06f else 1f,
+        animationSpec = spring(dampingRatio = 0.58f, stiffness = 560f),
+        label = "appPress"
+    )
 
     val curEdit by rememberUpdatedState(editMode)
-    val curDock by rememberUpdatedState(dockBounds)
-    val curFolders by rememberUpdatedState(folderBounds)
     val curOnTap by rememberUpdatedState(onTap)
     val curOnEnterEdit by rememberUpdatedState(onEnterEditMode)
-    val curOnScreenX by rememberUpdatedState(onDragScreenXChanged)
-    val curOnHoverFolder by rememberUpdatedState(onHoverFolderChanged)
-    val curOnDropFolder by rememberUpdatedState(onDropToFolder)
-    val curOnDropDock by rememberUpdatedState(onDropToDockSlot)
-    val curOnDropScreen by rememberUpdatedState(onDropAtScreenPos)
-
-    fun hitFolder(x: Float, y: Float): String? {
-        curFolders.forEach { (fid, rect) ->
-            if (x >= rect.left - 12f && x <= rect.right + 12f && y >= rect.top - 12f && y <= rect.bottom + 12f) {
-                return fid
-            }
-        }
-        return null
-    }
+    val curOnStart by rememberUpdatedState(onStartFloatingDrag)
+    val curOnUpdate by rememberUpdatedState(onUpdateFloatingDrag)
+    val curOnEnd by rememberUpdatedState(onEndFloatingDrag)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .zIndex(if (dragging) 25f else 0f)
-            .onGloballyPositioned { tilePos = it.positionInRoot() }
+            .onGloballyPositioned { coords = it }
             .graphicsLayer {
-                translationX = dragX
-                translationY = dragY
-                val sc = if (dragging) 1.15f else if (selectedForSwap) 1.06f else 1f
-                scaleX = sc; scaleY = sc
-                rotationZ = if (editMode && !dragging) (jiggleState?.value ?: 0f) else 0f
+                scaleX = pressScale; scaleY = pressScale
+                alpha = if (isBeingDragged) 0.14f else 1f
+                rotationZ = if (editMode && !isBeingDragged) (jiggleState?.value ?: 0f) else 0f
             }
-            .pointerInput(app.pkg, cellWidthPx, cellHeightPx) {
+            .pointerInput(app.pkg) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val startPos = down.position
                     val slop = viewConfiguration.touchSlop
+                    pressed = true
                     var activeDrag = false
+                    var lastRootPt = coords?.takeIf { it.isAttached }?.localToRoot(startPos) ?: Offset.Zero
 
                     if (!curEdit) {
-                        val early = withTimeoutOrNull(320L) {
+                        val early = withTimeoutOrNull(290L) {
                             while (true) {
                                 val ev = awaitPointerEvent()
                                 val ch = ev.changes.firstOrNull { it.id == down.id }
@@ -1283,59 +1398,39 @@ private fun MovableAppTileItem(
                                 if (dx * dx + dy * dy > slop * slop) return@withTimeoutOrNull "MOVED"
                             }
                         }
-                        if (early == "UP") { curOnTap(); return@awaitEachGesture }
-                        if (early == "MOVED") return@awaitEachGesture
+                        if (early == "UP") {
+                            pressed = false
+                            curOnTap(coords?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero)
+                            return@awaitEachGesture
+                        }
+                        if (early == "MOVED") { pressed = false; return@awaitEachGesture }
+                        pressed = false
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         curOnEnterEdit()
                         activeDrag = true
-                        dragging = true
-                        dragX = 0f
-                        dragY = 0f
-                        curOnScreenX(tilePos.x + cellWidthPx * 0.5f)
+                        lastRootPt = coords?.takeIf { it.isAttached }?.localToRoot(startPos) ?: lastRootPt
+                        curOnStart(lastRootPt)
                     }
 
                     while (true) {
                         val ev = awaitPointerEvent()
                         val ch = ev.changes.firstOrNull { it.id == down.id }
                         if (ch == null || !ch.pressed) {
-                            if (activeDrag) {
-                                val dropX = tilePos.x + dragX + cellWidthPx * 0.5f
-                                val dropY = tilePos.y + dragY + cellHeightPx * 0.5f
-                                val dCol = (dragX / cellWidthPx.coerceAtLeast(1f)).roundToInt()
-                                val dRow = (dragY / cellHeightPx.coerceAtLeast(1f)).roundToInt()
-                                val hitF = hitFolder(dropX, dropY)
-                                dragging = false; dragX = 0f; dragY = 0f
-                                curOnScreenX(-1f)
-                                curOnHoverFolder(null)
-
-                                when {
-                                    hitF != null -> curOnDropFolder(hitF)
-                                    curDock != Rect.Zero && dropY >= curDock.top - 26f * pxDensity -> {
-                                        val slot = (((dropX - curDock.left) / curDock.width.coerceAtLeast(1f)) * 4f).toInt().coerceIn(0, 3)
-                                        curOnDropDock(slot)
-                                    }
-                                    else -> curOnDropScreen(dropX, dropY, dCol, dRow)
-                                }
-                            } else {
-                                curOnTap()
-                            }
+                            pressed = false
+                            if (activeDrag) curOnEnd(lastRootPt)
+                            else curOnTap(coords?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero)
                             break
                         }
-                        val step = ch.position - ch.previousPosition
                         val tdx = ch.position.x - startPos.x; val tdy = ch.position.y - startPos.y
                         if (!activeDrag && tdx * tdx + tdy * tdy > slop * slop) {
-                            activeDrag = true
-                            dragging = true
-                            curOnEnterEdit()
+                            pressed = false; activeDrag = true; curOnEnterEdit()
+                            lastRootPt = coords?.takeIf { it.isAttached }?.localToRoot(ch.position) ?: lastRootPt
+                            curOnStart(lastRootPt)
                         }
                         if (activeDrag) {
                             ch.consume()
-                            dragX += step.x
-                            dragY += step.y
-                            val cx = tilePos.x + dragX + cellWidthPx * 0.5f
-                            val cy = tilePos.y + dragY + cellHeightPx * 0.5f
-                            curOnScreenX(cx)
-                            curOnHoverFolder(hitFolder(cx, cy))
+                            val pt = coords?.takeIf { it.isAttached }?.localToRoot(ch.position)
+                            if (pt != null) { lastRootPt = pt; curOnUpdate(pt) }
                         }
                     }
                 }
@@ -1349,24 +1444,20 @@ private fun MovableAppTileItem(
             )
         ) {
             IosAppIconView(app = app, size = iconSize, useIphoneIcons = useIphoneIcons)
-            if (editMode && app.canUninstall) {
+            if (editMode && app.canUninstall && !isBeingDragged) {
                 Box(
                     modifier = Modifier
-                        .offset(x = (-5).dp, y = (-5).dp)
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFFF453A))
-                        .border(1.dp, Color.White, CircleShape)
+                        .offset(x = (-5).dp, y = (-5).dp).size(20.dp).clip(CircleShape)
+                        .background(Color(0xFFFF453A)).border(1.dp, Color.White, CircleShape)
                         .clickable { onUninstallClick() },
                     contentAlignment = Alignment.Center
-                ) {
-                    Text("-", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, lineHeight = 14.sp)
-                }
+                ) { Text("-", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, lineHeight = 14.sp) }
             }
         }
         if (showLabel) {
             Text(
-                text = app.name, color = Color.White, fontSize = if (iconSize < 44.dp) 9.5.sp else 11.sp, fontFamily = fontFamily, style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.58f), Offset(0f, 1.5f), 4f)), 
+                text = app.name, color = Color.White, fontSize = if (iconSize < 44.dp) 9.5.sp else 11.sp, fontFamily = fontFamily,
+                style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.58f), Offset(0f, 1.5f), 4f)),
                 maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
             )
         }
@@ -1395,7 +1486,11 @@ private fun GlassSettingsAppTile(iconSize: Dp, showLabel: Boolean, fontFamily: a
             }
         }
         if (showLabel) {
-            Text("Glass", color = Color.White, fontSize = if (iconSize < 44.dp) 9.5.sp else 11.sp, fontFamily = fontFamily, style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.58f), Offset(0f, 1.5f), 4f)),  maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text(
+                "Glass", color = Color.White, fontSize = if (iconSize < 44.dp) 9.5.sp else 11.sp, fontFamily = fontFamily,
+                style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.58f), Offset(0f, 1.5f), 4f)),
+                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
@@ -1408,7 +1503,7 @@ private fun AppLibraryGlassPage(
     fontFamily: androidx.compose.ui.text.font.FontFamily,
     onOpenSearch: () -> Unit,
     onOpenFolder: (AppFolderEntry) -> Unit,
-    onLaunchApp: (String) -> Unit
+    onLaunchApp: (HomeAppItem, Rect) -> Unit
 ) {
     val categories = remember(apps) {
         val grouped = apps.groupBy { it.category }
@@ -1443,11 +1538,20 @@ private fun AppLibraryGlassPage(
                     LiquidGlassSurface(modifier = Modifier.fillMaxWidth().aspectRatio(1f), cornerRadius = 28.dp, glassAlpha = lockState.glassAlpha, borderAlpha = lockState.borderAlpha, onClick = { onOpenFolder(cat) }) {
                         Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                cat.apps.getOrNull(0)?.let { app -> Box(Modifier.clickable { onLaunchApp(app.pkg) }) { IosAppIconView(app, appLibIconSize, lockState.useIphoneIcons) } } ?: Spacer(Modifier.size(appLibIconSize))
-                                cat.apps.getOrNull(1)?.let { app -> Box(Modifier.clickable { onLaunchApp(app.pkg) }) { IosAppIconView(app, appLibIconSize, lockState.useIphoneIcons) } } ?: Spacer(Modifier.size(appLibIconSize))
+                                cat.apps.getOrNull(0)?.let { app ->
+                                    var b by remember { mutableStateOf(Rect.Zero) }
+                                    Box(Modifier.onGloballyPositioned { b = it.boundsInRoot() }.clickable { onLaunchApp(app, b) }) { IosAppIconView(app, appLibIconSize, lockState.useIphoneIcons) }
+                                } ?: Spacer(Modifier.size(appLibIconSize))
+                                cat.apps.getOrNull(1)?.let { app ->
+                                    var b by remember { mutableStateOf(Rect.Zero) }
+                                    Box(Modifier.onGloballyPositioned { b = it.boundsInRoot() }.clickable { onLaunchApp(app, b) }) { IosAppIconView(app, appLibIconSize, lockState.useIphoneIcons) }
+                                } ?: Spacer(Modifier.size(appLibIconSize))
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                cat.apps.getOrNull(2)?.let { app -> Box(Modifier.clickable { onLaunchApp(app.pkg) }) { IosAppIconView(app, appLibIconSize, lockState.useIphoneIcons) } } ?: Spacer(Modifier.size(appLibIconSize))
+                                cat.apps.getOrNull(2)?.let { app ->
+                                    var b by remember { mutableStateOf(Rect.Zero) }
+                                    Box(Modifier.onGloballyPositioned { b = it.boundsInRoot() }.clickable { onLaunchApp(app, b) }) { IosAppIconView(app, appLibIconSize, lockState.useIphoneIcons) }
+                                } ?: Spacer(Modifier.size(appLibIconSize))
                                 if (cat.apps.size > 4) {
                                     val subApps = cat.apps.drop(3).take(4)
                                     Column(modifier = Modifier.size(appLibIconSize).clickable { onOpenFolder(cat) }, verticalArrangement = Arrangement.SpaceBetween) {
@@ -1462,7 +1566,10 @@ private fun AppLibraryGlassPage(
                                         }
                                     }
                                 } else {
-                                    cat.apps.getOrNull(3)?.let { app -> Box(Modifier.clickable { onLaunchApp(app.pkg) }) { IosAppIconView(app, appLibIconSize, lockState.useIphoneIcons) } } ?: Spacer(Modifier.size(appLibIconSize))
+                                    cat.apps.getOrNull(3)?.let { app ->
+                                        var b by remember { mutableStateOf(Rect.Zero) }
+                                        Box(Modifier.onGloballyPositioned { b = it.boundsInRoot() }.clickable { onLaunchApp(app, b) }) { IosAppIconView(app, appLibIconSize, lockState.useIphoneIcons) }
+                                    } ?: Spacer(Modifier.size(appLibIconSize))
                                 }
                             }
                         }
@@ -1487,11 +1594,7 @@ private fun FolderGlassTile(
     val corner = (iconSize.value * 0.24f).dp
     val miniSize = (iconSize.value * 0.37f).dp
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp), modifier = modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier.then(
-                if (highlighted) Modifier.border(2.5.dp, Color(0xFF64D2FF), RoundedCornerShape(corner)) else Modifier
-            )
-        ) {
+        Box(modifier = Modifier.then(if (highlighted) Modifier.border(2.5.dp, Color(0xFF64D2FF), RoundedCornerShape(corner)) else Modifier)) {
             LiquidGlassSurface(modifier = Modifier.size(iconSize), cornerRadius = corner, glassAlpha = lockState.glassAlpha + 0.04f, borderAlpha = lockState.borderAlpha, onClick = onClick) {
                 Column(modifier = Modifier.fillMaxSize().padding((iconSize.value * 0.10f).dp), verticalArrangement = Arrangement.SpaceBetween) {
                     folder.apps.take(4).chunked(2).forEach { pair ->
@@ -1504,17 +1607,29 @@ private fun FolderGlassTile(
             }
         }
         if (lockState.showAppLabels) {
-            Text(folder.name, color = Color.White, fontSize = if (iconSize < 44.dp) 9.5.sp else 11.sp, fontFamily = fontFamily, style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.58f), Offset(0f, 1.5f), 4f)),  maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text(
+                folder.name, color = Color.White, fontSize = if (iconSize < 44.dp) 9.5.sp else 11.sp, fontFamily = fontFamily,
+                style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.58f), Offset(0f, 1.5f), 4f)),
+                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
 
 @Composable
-private fun AppTileItem(app: HomeAppItem, iconSize: Dp, showLabel: Boolean, useIphoneIcons: Boolean, fontFamily: androidx.compose.ui.text.font.FontFamily, onClick: () -> Unit) {
+private fun AppTileItem(
+    app: HomeAppItem,
+    iconSize: Dp,
+    showLabel: Boolean,
+    useIphoneIcons: Boolean,
+    fontFamily: androidx.compose.ui.text.font.FontFamily,
+    onClick: (Rect) -> Unit
+) {
+    var bounds by remember { mutableStateOf(Rect.Zero) }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp),
-        modifier = Modifier.fillMaxWidth().clickable { onClick() }
+        modifier = Modifier.fillMaxWidth().onGloballyPositioned { bounds = it.boundsInRoot() }.clickable { onClick(bounds) }
     ) {
         IosAppIconView(app = app, size = iconSize, useIphoneIcons = useIphoneIcons)
         if (showLabel) {
@@ -1525,24 +1640,36 @@ private fun AppTileItem(app: HomeAppItem, iconSize: Dp, showLabel: Boolean, useI
 
 private fun uninstallPackage(context: Context, pkg: String) {
     runCatching {
-        val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
-    }.onFailure {
-        openAppDetails(context, pkg)
-    }
+        context.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.onFailure { openAppDetails(context, pkg) }
 }
 
 private fun openAppDetails(context: Context, pkg: String) {
     runCatching {
-        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
+        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }
 
-private fun launchPackage(context: Context, pkg: String) {
-    runCatching { context.packageManager.getLaunchIntentForPackage(pkg)?.let { it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); context.startActivity(it) } }
+private fun launchPackageFromRect(context: Context, rootView: View, pkg: String, rect: Rect) {
+    runCatching {
+        val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (rect != Rect.Zero && rect.width > 4f && rect.height > 4f) {
+            val opts = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                ActivityOptions.makeClipRevealAnimation(rootView, rect.left.roundToInt(), rect.top.roundToInt(), rect.width.roundToInt(), rect.height.roundToInt())
+            } else {
+                ActivityOptions.makeScaleUpAnimation(rootView, rect.left.roundToInt(), rect.top.roundToInt(), rect.width.roundToInt(), rect.height.roundToInt())
+            }
+            context.startActivity(intent, opts.toBundle())
+        } else {
+            context.startActivity(intent)
+        }
+    }.onFailure {
+        runCatching {
+            context.packageManager.getLaunchIntentForPackage(pkg)?.let {
+                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(it)
+            }
+        }
+    }
 }

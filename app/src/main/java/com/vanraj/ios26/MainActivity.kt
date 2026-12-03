@@ -132,6 +132,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         LockScreenBus.setLauncherForeground(true)
         LockScreenBus.refreshApps()
+        LockScreenBus.triggerHomeReturn()
         val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         if (km?.isKeyguardLocked != true && intent?.getBooleanExtra("extra_show_lock", false) != true) {
             // Never stay stuck locked after system unlock when returning to Home
@@ -473,9 +474,14 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
         LocalWaterdropStrength provides lockState.waterdropStrength,
         LocalLiquidDistortion provides lockState.liquidDistortionStrength,
         LocalLiquidNoiseFreq provides lockState.liquidNoiseFreq,
-        LocalLiquidInnerGlow provides lockState.liquidInnerGlow,
+        LocalLiquidInnerGlow provides (lockState.liquidInnerGlow * (0.35f + lockState.uiEdgeSmooth * 1.15f)).coerceIn(0f, 2f),
         LocalWallpaperBrightness provides lockState.wallpaperBrightness,
         LocalIconBrightness provides lockState.iconBrightness,
+        LocalUiLiquidAmount provides lockState.uiLiquidAmount,
+        LocalUiFrostedAmount provides lockState.uiFrostedAmount,
+        LocalUiGlassShadow provides lockState.uiGlassShadow,
+        LocalUiEdgeSmooth provides lockState.uiEdgeSmooth,
+        LocalUiGlassTintArgb provides lockState.uiGlassTintArgb,
         LocalWidgetBlurDp provides lockState.widgetBlurDp,
         LocalBackdropBlur provides backdropData
     ) {

@@ -65,8 +65,8 @@ private fun buildVividAndroidColorFilter(brightness: Float, saturation: Float = 
 }
 
 /**
- * True parametric iOS 26 stretchy vector digits (0-9, :):
- * Vertical height elongates cleanly while stroke thickness stays 100% uniform (NO rubber stretch, ZERO pixelation!).
+ * Per-glyph parametric iOS 26 tall vector digits:
+ * Measures EVERY digit's exact post-stroke bounding box so digits NEVER overlap at any thickness or stretch!
  */
 private fun buildParametricTallClockPath(
     timeText: String,
@@ -77,37 +77,10 @@ private fun buildParametricTallClockPath(
     softCaps: Boolean
 ): Path {
     val glyphH = (baseHeightPx * sy).coerceAtLeast(24f)
-    val baseW = (baseHeightPx * 0.50f * sx).coerceAtLeast(16f)
-    val strokeW = (baseHeightPx * (0.045f + thick * 0.215f)).coerceIn(3f, baseW * 0.56f)
-    val gap = strokeW + baseW * 0.18f
-
-    val strokePath = Path()
-    val dotPath = Path()
-    var cursorX = 0f
-
-    for (ch in timeText) {
-        when (ch) {
-            ':' -> {
-                val colW = strokeW * 1.45f
-                val cx = cursorX + colW * 0.5f
-                val r = strokeW * 0.54f
-                if (softCaps) {
-                    dotPath.addRoundRect(RectF(cx - r, glyphH * 0.30f - r, cx + r, glyphH * 0.30f + r * 1.15f), r, r, Path.Direction.CW)
-                    dotPath.addRoundRect(RectF(cx - r, glyphH * 0.68f - r, cx + r, glyphH * 0.68f + r * 1.15f), r, r, Path.Direction.CW)
-                } else {
-                    dotPath.addCircle(cx, glyphH * 0.32f, r, Path.Direction.CW)
-                    dotPath.addCircle(cx, glyphH * 0.68f, r, Path.Direction.CW)
-                }
-                cursorX += colW + strokeW * 0.65f + baseW * 0.14f
-            }
-            in '0'..'9' -> {
-                val w = if (ch == '1') baseW * 0.62f else baseW
-                addParametricDigitStroke(strokePath, ch, cursorX, 0f, w, glyphH, softCaps)
-                cursorX += w + gap
-            }
-            else -> cursorX += baseW * 0.4f
-        }
-    }
+    val baseW = (baseHeightPx * 0.50f * sx).coerceAtLeast(18f)
+    val maxSafeStroke = min(baseW * 0.42f, glyphH * 0.145f).coerceAtLeast(3f)
+    val strokeW = (baseHeightPx * (0.045f + thick * 0.165f)).coerceIn(3f, maxSafeStroke)
+    val charGap = (baseW * 0.15f).coerceAtLeast(strokeW * 0.35f).coerceAtLeast(5f)
 
     val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -115,11 +88,48 @@ private fun buildParametricTallClockPath(
         strokeCap = if (softCaps) Paint.Cap.ROUND else Paint.Cap.BUTT
         strokeJoin = Paint.Join.ROUND
     }
-    val filled = Path()
-    outlinePaint.getFillPath(strokePath, filled)
-    filled.addPath(dotPath)
-    filled.fillType = Path.FillType.WINDING
-    return filled
+
+    val combined = Path()
+    val tmpRect = RectF()
+    val shiftM = Matrix()
+    var cursorX = 0f
+
+    for (ch in timeText) {
+        val glyphPath = Path()
+        when (ch) {
+            ':' -> {
+                val r = (strokeW * 0.54f).coerceAtLeast(3.5f)
+                if (softCaps) {
+                    glyphPath.addRoundRect(RectF(-r, glyphH * 0.30f - r, r, glyphH * 0.30f + r * 1.15f), r, r, Path.Direction.CW)
+                    glyphPath.addRoundRect(RectF(-r, glyphH * 0.68f - r, r, glyphH * 0.68f + r * 1.15f), r, r, Path.Direction.CW)
+                } else {
+                    glyphPath.addCircle(0f, glyphH * 0.32f, r, Path.Direction.CW)
+                    glyphPath.addCircle(0f, glyphH * 0.68f, r, Path.Direction.CW)
+                }
+            }
+            in '0'..'9' -> {
+                val w = if (ch == '1') baseW * 0.60f else baseW
+                val rawStroke = Path()
+                addParametricDigitStroke(rawStroke, ch, 0f, 0f, w, glyphH, softCaps)
+                outlinePaint.getFillPath(rawStroke, glyphPath)
+            }
+            else -> {
+                cursorX += baseW * 0.36f
+                continue
+            }
+        }
+        glyphPath.computeBounds(tmpRect, true)
+        if (tmpRect.width() > 0.5f) {
+            shiftM.reset()
+            shiftM.setTranslate(cursorX - tmpRect.left, 0f)
+            glyphPath.transform(shiftM)
+            combined.addPath(glyphPath)
+            val gapAfter = if (ch == ':') charGap * 0.85f else charGap
+            cursorX += tmpRect.width() + gapAfter
+        }
+    }
+    combined.fillType = Path.FillType.WINDING
+    return combined
 }
 
 private fun addParametricDigitStroke(
@@ -137,9 +147,7 @@ private fun addParametricDigitStroke(
     val rBot = min(w * 0.50f, h * 0.25f)
 
     when (digit) {
-        '0' -> {
-            p.addRoundRect(RectF(x, y, x + w, y + h), rx, ry, Path.Direction.CW)
-        }
+        '0' -> p.addRoundRect(RectF(x, y, x + w, y + h), rx, ry, Path.Direction.CW)
         '1' -> {
             val stemX = x + w * 0.62f
             p.moveTo(x + w * 0.16f, y + min(w * 0.44f, h * 0.19f))
@@ -211,8 +219,8 @@ private fun addParametricDigitStroke(
 }
 
 /**
- * High-resolution true vector Path for typography clock fonts (Fonts 2..9).
- * Uses full target height textSize + variable font 'wdth'/'wght' axes so digits elongate crisply without pixelation.
+ * Per-character vector builder for Typography Clock Fonts (Fonts 2..9).
+ * Dilates each character INDIVIDUALLY and places it using its exact post-dilation width -> ZERO text-on-text overlap!
  */
 private fun buildTypographyClockPath(
     timeText: String,
@@ -240,35 +248,70 @@ private fun buildTypographyClockPath(
     }
 
     val fontHeightScale = when (fontIndex) {
-        4 -> 1.18f // Tall Pro
-        9 -> 0.96f // Retro
+        4 -> 1.18f
+        9 -> 0.96f
         else -> 1.0f
     }
     val targetTextSize = (baseHeightPx * sy * fontHeightScale).coerceAtLeast(36f)
     val condensedRatio = (sx / sy.coerceAtLeast(0.55f)).let { r ->
         when (fontIndex) {
-            4 -> r * 0.72f
-            5 -> r * 0.88f
+            4 -> r * 0.74f
+            5 -> r * 0.90f
             9 -> r * 1.08f
             else -> r
         }
-    }.coerceIn(0.38f, 1.55f)
+    }.coerceIn(0.42f, 1.55f)
 
     val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         typeface = tf
         textSize = targetTextSize
         textScaleX = condensedRatio
-        letterSpacing = if (fontIndex == 4) -0.05f else if (fontIndex == 5) -0.02f else -0.03f
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val wdthAxis = (100f * condensedRatio).roundToInt().coerceIn(50, 125)
-            runCatching { fontVariationSettings = "'wght' $weight, 'wdth'$wdthAxis" }
+            val wdthAxis = (100f * condensedRatio).roundToInt().coerceIn(55, 125)
+            runCatching { fontVariationSettings = "'wght' $weight, 'wdth' $wdthAxis" }
         }
     }
 
-    val out = Path()
-    paint.getTextPath(timeText, 0, timeText.length, 0f, 0f, out)
-    out.fillType = Path.FillType.WINDING
-    return out
+    val extraThickPx = (((thick - 0.48f) / 0.52f).coerceIn(0f, 1f)) * (baseHeightPx * 0.085f * min(1f, sx))
+    val dilatePaint = if (extraThickPx > 0.8f) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = extraThickPx
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+    } else null
+
+    val charGap = (baseHeightPx * 0.055f * sx).coerceAtLeast(6f)
+    val combined = Path()
+    val tmpRect = RectF()
+    val shiftM = Matrix()
+    var cursorX = 0f
+
+    for (ch in timeText) {
+        val s = ch.toString()
+        val chPath = Path()
+        paint.getTextPath(s, 0, 1, 0f, 0f, chPath)
+        chPath.fillType = Path.FillType.WINDING
+        if (dilatePaint != null && ch != ':') {
+            val outline = Path()
+            dilatePaint.getFillPath(chPath, outline)
+            chPath.op(outline, Path.Op.UNION)
+            chPath.fillType = Path.FillType.WINDING
+        }
+        chPath.computeBounds(tmpRect, true)
+        if (tmpRect.width() > 0.5f) {
+            shiftM.reset()
+            shiftM.setTranslate(cursorX - tmpRect.left, 0f)
+            chPath.transform(shiftM)
+            combined.addPath(chPath)
+            cursorX += tmpRect.width() + (if (ch == ':') charGap * 0.9f else charGap)
+        } else {
+            cursorX += baseHeightPx * 0.25f
+        }
+    }
+    combined.fillType = Path.FillType.WINDING
+    return combined
 }
 
 private data class PreparedClockGeometry(
@@ -390,7 +433,6 @@ fun RenderVectorWaterdropClock(
                 .height(totalHeightDp)
                 .onGloballyPositioned { clockRootPos = it.positionInRoot() }
         ) {
-            // LAYER 1: Grounding Contact Shadow & Refracted Caustic Light Pool resting directly on wallpaper
             if (!isSolid && dropDepth > 0.02f) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawIntoCanvas { canvas ->
@@ -425,7 +467,6 @@ fun RenderVectorWaterdropClock(
                 }
             }
 
-            // LAYER 2: Crisp 1:1 Native Vector Waterdrop + Adjustable Frosted Wallpaper Interior
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
@@ -505,7 +546,6 @@ fun RenderVectorWaterdropClock(
                             }
                             nc.drawRect(0f, 0f, size.width, size.height, tintPaint)
                         } else {
-                            // Mini preview glass fill
                             val topA = ((0.36f + 0.38f * frostAmt) * op).coerceIn(0.10f, 0.90f)
                             val midA = ((0.14f + 0.28f * frostAmt) * op).coerceIn(0.06f, 0.75f)
                             val previewPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -524,13 +564,11 @@ fun RenderVectorWaterdropClock(
                             }
                             nc.drawRect(0f, 0f, size.width, size.height, previewPaint)
                         }
-
                         nc.restoreToCount(layerId)
                     }
                 }
             }
 
-            // LAYER 3: Smooth Anti-Aliased Wet Meniscus Specular Rim
             val effRimPx = if (!isSolid) {
                 maxOf(borderStrokePx, (0.75f + 1.30f * liquidAmt) * density * scaleMultiplier)
             } else borderStrokePx
