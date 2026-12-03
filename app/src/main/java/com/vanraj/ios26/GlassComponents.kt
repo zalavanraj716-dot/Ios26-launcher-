@@ -129,7 +129,10 @@ data class LockCustomState(
     val homeGridCols: Int = 4,
     val homeGridRows: Int = 5,
     val wallpaperBrightness: Float = 1.14f,
-    val iconBrightness: Float = 1.14f
+    val iconBrightness: Float = 1.14f,
+    val clockLiquidAmount: Float = 0.78f,
+    val clockFrostedAmount: Float = 0.30f,
+    val clockDropDepth: Float = 0.78f
 )
 
 object LauncherPrefs {
@@ -197,7 +200,10 @@ object LauncherPrefs {
             homeGridCols = p.getInt("homeGridCols", 4).coerceIn(3, 6),
             homeGridRows = p.getInt("homeGridRows", 5).coerceIn(4, 8),
             wallpaperBrightness = p.getFloat("wallpaperBrightness", 1.14f).coerceIn(0.80f, 1.40f),
-            iconBrightness = p.getFloat("iconBrightness", 1.14f).coerceIn(0.85f, 1.40f)
+            iconBrightness = p.getFloat("iconBrightness", 1.14f).coerceIn(0.85f, 1.40f),
+            clockLiquidAmount = p.getFloat("clockLiquidAmount", 0.78f).coerceIn(0f, 1f),
+            clockFrostedAmount = p.getFloat("clockFrostedAmount", 0.30f).coerceIn(0f, 1f),
+            clockDropDepth = p.getFloat("clockDropDepth", 0.78f).coerceIn(0f, 1f)
         )
     }
 
@@ -263,6 +269,9 @@ object LauncherPrefs {
             .putInt("homeGridRows", s.homeGridRows.coerceIn(4, 8))
             .putFloat("wallpaperBrightness", s.wallpaperBrightness.coerceIn(0.80f, 1.40f))
             .putFloat("iconBrightness", s.iconBrightness.coerceIn(0.85f, 1.40f))
+            .putFloat("clockLiquidAmount", s.clockLiquidAmount.coerceIn(0f, 1f))
+            .putFloat("clockFrostedAmount", s.clockFrostedAmount.coerceIn(0f, 1f))
+            .putFloat("clockDropDepth", s.clockDropDepth.coerceIn(0f, 1f))
             .putBoolean("iosBrightResetV1", true)
             .apply()
     }

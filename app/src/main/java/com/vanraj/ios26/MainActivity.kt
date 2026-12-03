@@ -315,7 +315,7 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
         }
     }
 
-    LaunchedEffect(rawLockBmp, lockState.clockBehindBlurDp.toInt()) {
+    LaunchedEffect(rawLockBmp, lockState.clockBehindBlurDp.toInt(, (lockState.clockFrostedAmount * 20).toInt())) {
         val src = rawLockBmp
         if (src == null || lockState.clockBehindBlurDp <= 0.5f) {
             lockClockBlurredImage = null

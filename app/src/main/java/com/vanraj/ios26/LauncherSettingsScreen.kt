@@ -395,7 +395,16 @@ fun LauncherSettingsScreen(
                                 }
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                                                                                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                                                                                                                                Text("Clock Waterdrop Liquid: " + (lockState.clockLiquidAmount * 100).toInt().toString() + "%", color = Color(0xFF64D2FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Slider(lockState.clockLiquidAmount, { previewMode = "lock"; onUpdateLockState(lockState.copy(clockGlassMode = true, clockGlassStyle = if (lockState.clockGlassStyle == "solid") "liquid" else lockState.clockGlassStyle, clockLiquidAmount = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
+
+                            Text("Clock Waterdrop Frosted: " + (lockState.clockFrostedAmount * 100).toInt().toString() + "%", color = Color(0xFFE5F4FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Slider(lockState.clockFrostedAmount, { previewMode = "lock"; onUpdateLockState(lockState.copy(clockGlassMode = true, clockGlassStyle = if (lockState.clockGlassStyle == "solid") "liquid" else lockState.clockGlassStyle, clockFrostedAmount = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
+
+                            Text("Clock Surface Shadow (Drop Depth): " + (lockState.clockDropDepth * 100).toInt().toString() + "%", color = Color(0xFFFFD60A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Slider(lockState.clockDropDepth, { previewMode = "lock"; onUpdateLockState(lockState.copy(clockDropDepth = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
+
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text("Show Lock Notifications Widget", color = Color(0xFF64D2FF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 Switch(lockState.showLockNotifWidget, { onUpdateLockState(lockState.copy(showLockNotifWidget = it)) })
                             }
