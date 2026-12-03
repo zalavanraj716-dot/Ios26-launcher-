@@ -78,8 +78,8 @@ private fun buildParametricTallClockPath(
 ): Path {
     val glyphH = (baseHeightPx * sy).coerceAtLeast(24f)
     val baseW = (baseHeightPx * 0.50f * sx).coerceAtLeast(16f)
-    val strokeW = (baseHeightPx * (0.058f + thick * 0.112f)).coerceIn(3f, baseW * 0.44f)
-    val gap = baseW * 0.22f
+    val strokeW = (baseHeightPx * (0.045f + thick * 0.215f)).coerceIn(3f, baseW * 0.56f)
+    val gap = strokeW + baseW * 0.18f
 
     val strokePath = Path()
     val dotPath = Path()
@@ -98,7 +98,7 @@ private fun buildParametricTallClockPath(
                     dotPath.addCircle(cx, glyphH * 0.32f, r, Path.Direction.CW)
                     dotPath.addCircle(cx, glyphH * 0.68f, r, Path.Direction.CW)
                 }
-                cursorX += colW + gap * 0.65f
+                cursorX += colW + strokeW * 0.65f + baseW * 0.14f
             }
             in '0'..'9' -> {
                 val w = if (ch == '1') baseW * 0.62f else baseW

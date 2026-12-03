@@ -5,6 +5,27 @@ plugins {
 }
 
 android {
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1,DEPENDENCIES,LICENSE*,NOTICE*,*.kotlin_module}"
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
     lint {
         checkReleaseBuilds = false
         abortOnError = false
@@ -13,6 +34,7 @@ android {
     compileSdk = 34
 
     defaultConfig {
+        resourceConfigurations += listOf("en", "gu")
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
