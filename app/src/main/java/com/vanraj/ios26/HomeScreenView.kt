@@ -54,6 +54,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -374,18 +376,18 @@ fun HomeScreenView(
             else -> 12.dp
         }
         val labelReserve = if (lockState.showAppLabels) 17.dp else 4.dp
-        val safeMaxIconW = ((maxWidth - 28.dp - colSpacing * (gridCols - 1)) / gridCols.toFloat()).coerceIn(28.dp, 84.dp)
+        val safeMaxIconW = ((maxWidth - 12.dp - colSpacing * (gridCols - 1)) / gridCols.toFloat()).coerceIn(28.dp, 84.dp)
         val safeMaxIconH = (((maxHeight - 168.dp) / gridRows.toFloat()) - labelReserve - rowSpacing).coerceIn(28.dp, 84.dp)
         val safeMaxIcon = minOf(safeMaxIconW, safeMaxIconH)
         val iconSize = lockState.iconSizeDp.coerceIn(28f, 84f).dp.coerceAtMost(safeMaxIcon)
         val dockIconSize = lockState.iconSizeDp.coerceIn(34f, 68f).dp.coerceAtMost(((maxWidth - 68.dp) / 4f).coerceIn(34.dp, 68.dp))
         val folderInsideIconSize = lockState.folderIconSizeDp.coerceIn(32f, 82f).dp
         val appLibIconSize = lockState.appLibraryIconSizeDp.coerceIn(28f, 68f).dp.coerceAtMost(((maxWidth - 82.dp) / 4f).coerceIn(28.dp, 58.dp))
-        val cellWidthPx = ((maxWidth.value - 28f) / gridCols.toFloat()) * pxDensity
+        val cellWidthPx = ((maxWidth.value - 12f) / gridCols.toFloat()) * pxDensity
         val cellHeightPx = (iconSize.value + labelReserve.value + rowSpacing.value) * pxDensity
 
         Column(
-            modifier = Modifier.fillMaxSize().padding(vertical = 6.dp),
+            modifier = Modifier.fillMaxSize().padding(vertical = 2.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             // Top Edit Action Bar: Uninstall, + Folder, < Page, Page >, Done
@@ -447,7 +449,7 @@ fun HomeScreenView(
                     }
                 }
             } else {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(0.dp))
             }
 
             val swipeSens = lockState.swipeSensitivity.coerceIn(0.5f, 2.5f)
@@ -476,7 +478,7 @@ fun HomeScreenView(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 10.dp)
+                        .padding(horizontal = 4.dp)
                         .then(if (activeDragPkg == null) Modifier.clipToBounds() else Modifier)
                 ) {
                     when {
@@ -499,7 +501,7 @@ fun HomeScreenView(
                             val pageApps = homePages[homePageIdx]
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(gridCols),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
                                 verticalArrangement = Arrangement.spacedBy(rowSpacing),
                                 horizontalArrangement = Arrangement.spacedBy(colSpacing),
                                 modifier = Modifier.fillMaxSize()
@@ -624,9 +626,9 @@ fun HomeScreenView(
                 }
             }
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Row(horizontalArrangement = Arrangement.Center) {
                     repeat(totalPages) { i ->
@@ -648,7 +650,7 @@ fun HomeScreenView(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
+                    .padding(horizontal = 8.dp)
                     .zIndex(if (editMode) 15f else 1f)
                     .then(if (editMode) Modifier.onGloballyPositioned { dockBounds = it.boundsInRoot() } else Modifier)
             ) {
@@ -1242,7 +1244,7 @@ private fun MovableAppTileItem(
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier
             .fillMaxWidth()
             .zIndex(if (dragging) 25f else 0f)
@@ -1354,7 +1356,7 @@ private fun MovableAppTileItem(
         }
         if (showLabel) {
             Text(
-                text = app.name, color = Color.White, fontSize = if (iconSize < 44.dp) 9.5.sp else 11.sp, fontFamily = fontFamily,
+                text = app.name, color = Color.White, fontSize = if (iconSize < 44.dp) 9.5.sp else 11.sp, fontFamily = fontFamily, style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.58f), Offset(0f, 1.5f), 4f)), 
                 maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
             )
         }
@@ -1368,7 +1370,7 @@ private fun GlassSettingsAppTile(iconSize: Dp, showLabel: Boolean, fontFamily: a
     val corner = (iconSize.value * 0.24f).dp
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier.fillMaxWidth().clickable { onClick() }
     ) {
         Box(
@@ -1383,7 +1385,7 @@ private fun GlassSettingsAppTile(iconSize: Dp, showLabel: Boolean, fontFamily: a
             }
         }
         if (showLabel) {
-            Text("Glass", color = Color.White, fontSize = if (iconSize < 44.dp) 9.5.sp else 11.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text("Glass", color = Color.White, fontSize = if (iconSize < 44.dp) 9.5.sp else 11.sp, fontFamily = fontFamily, style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.58f), Offset(0f, 1.5f), 4f)),  maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -1474,7 +1476,7 @@ private fun FolderGlassTile(
 ) {
     val corner = (iconSize.value * 0.24f).dp
     val miniSize = (iconSize.value * 0.37f).dp
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp), modifier = modifier.fillMaxWidth()) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp), modifier = modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier.then(
                 if (highlighted) Modifier.border(2.5.dp, Color(0xFF64D2FF), RoundedCornerShape(corner)) else Modifier
@@ -1492,7 +1494,7 @@ private fun FolderGlassTile(
             }
         }
         if (lockState.showAppLabels) {
-            Text(folder.name, color = Color.White, fontSize = if (iconSize < 44.dp) 9.5.sp else 11.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text(folder.name, color = Color.White, fontSize = if (iconSize < 44.dp) 9.5.sp else 11.sp, fontFamily = fontFamily, style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.58f), Offset(0f, 1.5f), 4f)),  maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -1501,7 +1503,7 @@ private fun FolderGlassTile(
 private fun AppTileItem(app: HomeAppItem, iconSize: Dp, showLabel: Boolean, useIphoneIcons: Boolean, fontFamily: androidx.compose.ui.text.font.FontFamily, onClick: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier.fillMaxWidth().clickable { onClick() }
     ) {
         IosAppIconView(app = app, size = iconSize, useIphoneIcons = useIphoneIcons)

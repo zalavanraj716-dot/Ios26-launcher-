@@ -1,4 +1,7 @@
 package com.vanraj.ios26
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
@@ -89,7 +92,7 @@ data class LockCustomState(
     val leftAction: String = "torch",
     val rightAction: String = "camera",
     val showWidgets: Boolean = true,
-    val wallpaperDimAlpha: Float = 0.10f,
+    val wallpaperDimAlpha: Float = 0f,
     val backdropBlurDp: Float = 28f,
     val todayBgBlurDp: Float = 24f,
     val ccWallpaperBlurDp: Float = 32f,
@@ -124,7 +127,9 @@ data class LockCustomState(
     val globalCcOverlayEnabled: Boolean = true,
     val showLockNotifWidget: Boolean = true,
     val homeGridCols: Int = 4,
-    val homeGridRows: Int = 5
+    val homeGridRows: Int = 5,
+    val wallpaperBrightness: Float = 1.14f,
+    val iconBrightness: Float = 1.14f
 )
 
 object LauncherPrefs {
@@ -155,7 +160,7 @@ object LauncherPrefs {
             leftAction = p.getString("leftAction", "torch") ?: "torch",
             rightAction = p.getString("rightAction", "camera") ?: "camera",
             showWidgets = p.getBoolean("showWidgets", true),
-            wallpaperDimAlpha = p.getFloat("wallpaperDimAlpha", 0.10f),
+            wallpaperDimAlpha = if (p.getBoolean("iosBrightResetV1", false)) p.getFloat("wallpaperDimAlpha", 0f) else 0f,
             backdropBlurDp = p.getFloat("backdropBlurDp", 28f),
             todayBgBlurDp = p.getFloat("todayBgBlurDp", 24f),
             ccWallpaperBlurDp = p.getFloat("ccWallpaperBlurDp", 32f),
@@ -190,7 +195,9 @@ object LauncherPrefs {
             globalCcOverlayEnabled = p.getBoolean("globalCcOverlayEnabled", true),
             showLockNotifWidget = p.getBoolean("showLockNotifWidget", true),
             homeGridCols = p.getInt("homeGridCols", 4).coerceIn(3, 6),
-            homeGridRows = p.getInt("homeGridRows", 5).coerceIn(4, 8)
+            homeGridRows = p.getInt("homeGridRows", 5).coerceIn(4, 8),
+            wallpaperBrightness = p.getFloat("wallpaperBrightness", 1.14f).coerceIn(0.80f, 1.40f),
+            iconBrightness = p.getFloat("iconBrightness", 1.14f).coerceIn(0.85f, 1.40f)
         )
     }
 
@@ -254,6 +261,9 @@ object LauncherPrefs {
             .putBoolean("showLockNotifWidget", s.showLockNotifWidget)
             .putInt("homeGridCols", s.homeGridCols.coerceIn(3, 6))
             .putInt("homeGridRows", s.homeGridRows.coerceIn(4, 8))
+            .putFloat("wallpaperBrightness", s.wallpaperBrightness.coerceIn(0.80f, 1.40f))
+            .putFloat("iconBrightness", s.iconBrightness.coerceIn(0.85f, 1.40f))
+            .putBoolean("iosBrightResetV1", true)
             .apply()
     }
 }
@@ -778,4 +788,26 @@ fun Modifier.liquidTouchRubberBand(intensity: Float = 1f): Modifier = composed {
                 scope.launch { shiftYAnim.animateTo(0f, spring(0.38f, Spring.StiffnessMediumLow)) }
             }
         }
+}
+
+val LocalWallpaperBrightness = compositionLocalOf { 1.14f }
+val LocalIconBrightness = compositionLocalOf { 1.14f }
+
+@Composable
+fun rememberVividBrightnessFilter(brightness: Float, saturation: Float = 1.12f): ColorFilter? {
+    return remember(brightness, saturation) {
+        val b = brightness.coerceIn(0.75f, 1.45f)
+        val s = saturation.coerceIn(0.80f, 1.40f)
+        if (kotlin.math.abs(b - 1f) < 0.01f && kotlin.math.abs(s - 1f) < 0.01f) null
+        else {
+            val cm = ColorMatrix().apply { setToSaturation(s) }
+            val lift = ((b - 1f) * 28f).coerceIn(-40f, 48f)
+            val scale = (1f + (b - 1f) * 0.50f).coerceIn(0.75f, 1.35f)
+            val v = cm.values
+            v[0] *= scale; v[1] *= scale; v[2] *= scale; v[4] += lift
+            v[5] *= scale; v[6] *= scale; v[7] *= scale; v[9] += lift
+            v[10] *= scale; v[11] *= scale; v[12] *= scale; v[14] += lift
+            ColorFilter.colorMatrix(cm)
+        }
+    }
 }

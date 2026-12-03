@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -206,32 +207,38 @@ fun IosAppIconView(
     if (sysType != null) {
         SystemIphone27IconArt(type = sysType, size = size, shape = shape, modifier = modifier)
     } else {
-        // Downloaded & third-party apps ALWAYS keep their exact original logo inside a clean iOS squircle
+        // Full-bleed bright iPhone squircle directly flush on wallpaper (zero gap, no dull dark shade)
+        val iconBright = LocalIconBrightness.current
+        val iconFilter = rememberVividBrightnessFilter(iconBright, 1.14f)
         val bgFill = remember(app.pkg, app.icon) { sampleEdgeFillColor(app.icon) }
         Box(
             modifier = modifier
                 .size(size)
+                .shadow(
+                    elevation = 4.dp,
+                    shape = shape,
+                    ambientColor = Color.Black.copy(alpha = 0.28f),
+                    spotColor = Color.Black.copy(alpha = 0.34f)
+                )
                 .clip(shape)
-                .background(bgFill)
-                .border(0.6.dp, Color.White.copy(alpha = 0.26f), shape),
+                .background(bgFill),
             contentAlignment = Alignment.Center
         ) {
             Image(
                 bitmap = app.icon,
                 contentDescription = app.name,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { scaleX = 1.05f; scaleY = 1.05f }
+                colorFilter = iconFilter,
+                modifier = Modifier.fillMaxSize()
             )
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0.0f to Color.White.copy(alpha = 0.16f),
-                            0.32f to Color.Transparent,
-                            1.0f to Color.Black.copy(alpha = 0.05f)
+                            0.0f to Color.White.copy(alpha = 0.20f),
+                            0.30f to Color.Transparent,
+                            1.0f to Color.Transparent
                         )
                     )
             )
@@ -256,11 +263,18 @@ private fun SystemIphone27IconArt(
     val curMin = remember { nowCal.get(Calendar.MINUTE) }
     val curSec = remember { nowCal.get(Calendar.SECOND) }
 
+    val iconBright = LocalIconBrightness.current
     Box(
         modifier = modifier
             .size(size)
+            .shadow(
+                elevation = 4.dp,
+                shape = shape,
+                ambientColor = Color.Black.copy(alpha = 0.28f),
+                spotColor = Color.Black.copy(alpha = 0.34f)
+            )
             .clip(shape)
-            .border(0.85.dp, Color.White.copy(alpha = 0.42f), shape),
+            .border(0.45.dp, Color.White.copy(alpha = 0.35f), shape),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -657,15 +671,20 @@ private fun SystemIphone27IconArt(
                 }
             }
 
-            // iOS 27 Liquid Glass top specular dome & subtle bottom bounce sheen
+            // iOS 27 bright specular gloss + live icon brightness lift
             drawRect(
                 brush = Brush.verticalGradient(
-                    0.0f to Color.White.copy(alpha = 0.32f),
-                    0.28f to Color.White.copy(alpha = 0.06f),
-                    0.78f to Color.Transparent,
-                    1.0f to Color.White.copy(alpha = 0.14f)
+                    0.0f to Color.White.copy(alpha = 0.34f),
+                    0.30f to Color.White.copy(alpha = 0.06f),
+                    0.80f to Color.Transparent,
+                    1.0f to Color.White.copy(alpha = 0.16f)
                 )
             )
+            if (iconBright > 1.01f) {
+                drawRect(Color.White.copy(alpha = ((iconBright - 1f) * 0.26f).coerceIn(0f, 0.18f)))
+            } else if (iconBright < 0.99f) {
+                drawRect(Color.Black.copy(alpha = ((1f - iconBright) * 0.35f).coerceIn(0f, 0.25f)))
+            }
         }
 
         if (type == SystemIosIconType.CALENDAR) {

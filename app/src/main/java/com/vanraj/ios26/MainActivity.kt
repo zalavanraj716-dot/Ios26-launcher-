@@ -9,6 +9,8 @@ import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
+import androidx.compose.ui.graphics.ColorFilter
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -426,6 +428,8 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
         LocalLiquidDistortion provides lockState.liquidDistortionStrength,
         LocalLiquidNoiseFreq provides lockState.liquidNoiseFreq,
         LocalLiquidInnerGlow provides lockState.liquidInnerGlow,
+        LocalWallpaperBrightness provides lockState.wallpaperBrightness,
+        LocalIconBrightness provides lockState.iconBrightness,
         LocalWidgetBlurDp provides lockState.widgetBlurDp,
         LocalBackdropBlur provides backdropData
     ) {
@@ -680,8 +684,23 @@ private fun classifyIosCategory(ri: ResolveInfo, label: String, pkg: String): St
 private fun Drawable.toBitmap128(): ImageBitmap {
     val bmp = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
-    setBounds(0, 0, 128, 128)
-    draw(canvas)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && this is AdaptiveIconDrawable) {
+        val bg = background?.constantState?.newDrawable()?.mutate() ?: background
+        val fg = foreground?.constantState?.newDrawable()?.mutate() ?: foreground
+        if (bg != null) {
+            bg.setBounds(-30, -30, 158, 158)
+            bg.draw(canvas)
+        } else {
+            canvas.drawColor(android.graphics.Color.WHITE)
+        }
+        fg?.let {
+            it.setBounds(-30, -30, 158, 158)
+            it.draw(canvas)
+        }
+    } else {
+        setBounds(0, 0, 128, 128)
+        draw(canvas)
+    }
     return bmp.asImageBitmap()
 }
 
@@ -703,10 +722,12 @@ private fun HomeWallpaperBackdropLayer(
         derivedStateOf { ccBlurEnabled && ccProgressProvider() > 0.005f }
     }
 
+    val wallFilter = rememberVividBrightnessFilter(LocalWallpaperBrightness.current, 1.12f)
     Image(
         bitmap = homeWallImage,
         contentDescription = null,
         contentScale = ContentScale.Crop,
+        colorFilter = wallFilter,
         modifier = Modifier.fillMaxSize()
     )
     if (todayWallBlurredImage != null && showToday) {
@@ -714,6 +735,7 @@ private fun HomeWallpaperBackdropLayer(
             bitmap = todayWallBlurredImage,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            colorFilter = wallFilter,
             modifier = Modifier.fillMaxSize().graphicsLayer {
                 alpha = todayAlphaProvider().coerceIn(0f, 1f)
             }
@@ -724,6 +746,7 @@ private fun HomeWallpaperBackdropLayer(
             bitmap = ccWallBlurredImage,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            colorFilter = wallFilter,
             modifier = Modifier.fillMaxSize().graphicsLayer {
                 alpha = ccProgressProvider().coerceIn(0f, 1f)
             }

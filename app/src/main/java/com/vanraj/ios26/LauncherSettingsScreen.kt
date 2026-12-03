@@ -550,7 +550,13 @@ fun LauncherSettingsScreen(
                         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Home Screen Icon Size: " + lockState.iconSizeDp.toInt().toString() + "dp", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
                             Slider(lockState.iconSizeDp, { previewMode = "icons"; onUpdateLockState(lockState.copy(iconSizeDp = it.coerceIn(32f, 84f))) }, valueRange = 32f..84f)
-                                                                                    Text("Home Screen App Grid: " + lockState.homeGridCols.toString() + " x " + lockState.homeGridRows.toString(), color = Color(0xFFFFD60A), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                                                                                                Text("Wallpaper Brightness (iPhone Vivid): " + (lockState.wallpaperBrightness * 100).toInt().toString() + "%", color = Color(0xFFFFD60A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Slider(lockState.wallpaperBrightness, { previewMode = "icons"; onUpdateLockState(lockState.copy(wallpaperBrightness = it.coerceIn(0.80f, 1.40f))) }, valueRange = 0.80f..1.40f)
+
+                            Text("App Icons Brightness (iPhone Pop): " + (lockState.iconBrightness * 100).toInt().toString() + "%", color = Color(0xFF64D2FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Slider(lockState.iconBrightness, { previewMode = "icons"; onUpdateLockState(lockState.copy(iconBrightness = it.coerceIn(0.85f, 1.40f))) }, valueRange = 0.85f..1.40f)
+
+                            Text("Home Screen App Grid: " + lockState.homeGridCols.toString() + " x " + lockState.homeGridRows.toString(), color = Color(0xFFFFD60A), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf(3 to 4, 4 to 5, 4 to 6, 4 to 7, 5 to 6, 5 to 7, 5 to 8, 6 to 8).forEach { (c, r) ->
                                     val sel = lockState.homeGridCols == c && lockState.homeGridRows == r

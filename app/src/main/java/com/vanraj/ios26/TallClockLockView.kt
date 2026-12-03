@@ -368,7 +368,7 @@ fun TallClockLockView(
             }
 
             if (!showPasscode && lockState.depthEffectEnabled && depthSubjectBitmap != null) {
-                Image(bitmap = depthSubjectBitmap, contentDescription = "Depth Subject", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                Image(bitmap = depthSubjectBitmap, colorFilter = rememberVividBrightnessFilter(LocalWallpaperBrightness.current, 1.12f), contentDescription = "Depth Subject", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
 
             if (lockState.wallpaperDimAlpha > 0.005f) {
