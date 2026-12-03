@@ -811,3 +811,20 @@ fun rememberVividBrightnessFilter(brightness: Float, saturation: Float = 1.12f):
         }
     }
 }
+
+@Composable
+fun rememberIphoneIconVividFilter(brightness: Float): ColorFilter {
+    return remember(brightness) {
+        val b = brightness.coerceIn(0.85f, 1.45f)
+        // WhatsApp-style OLED pop: high chroma + crisp pure iPhone white without milky grey washout
+        val sat = (1.16f + (b - 0.85f) * 0.42f).coerceIn(1.12f, 1.42f)
+        val scale = (1.02f + (b - 1.0f) * 0.72f).coerceIn(0.88f, 1.32f)
+        val lift = ((b - 1.0f) * 6f).coerceIn(-12f, 12f)
+        val cm = ColorMatrix().apply { setToSaturation(sat) }
+        val v = cm.values
+        v[0] *= scale; v[1] *= scale; v[2] *= scale; v[4] += lift
+        v[5] *= scale; v[6] *= scale; v[7] *= scale; v[9] += lift
+        v[10] *= scale; v[11] *= scale; v[12] *= scale; v[14] += lift
+        ColorFilter.colorMatrix(cm)
+    }
+}
