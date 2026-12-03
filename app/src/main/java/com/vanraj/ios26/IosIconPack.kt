@@ -65,77 +65,93 @@ private fun detectSystemIosIcon(app: HomeAppItem): SystemIosIconType? {
     val p = app.pkg.lowercase()
     val l = app.name.trim().lowercase()
 
-    // Never override third-party apps with system icons
-    val thirdPartyBlock = listOf(
-        "whatsapp", "instagram", "facebook", "telegram", "snapchat", "twitter",
-        "discord", "youtube", "spotify", "netflix", "freefire", "pubg", "bgmi",
-        "termux", "chatgpt", "openai", "claude", "gemini", "pinterest", "amazon",
-        "flipkart", "paytm", "phonepe", "gpay", "truecaller", "mxplayer", "vlc"
+    // STRICT SYSTEM-ONLY GATE: Never replace user-downloaded third-party apps!
+    val knownCoreSystemPkgs = setOf(
+        "com.android.vending",
+        "com.google.android.gm",
+        "com.google.android.apps.maps",
+        "com.google.android.apps.photos",
+        "com.google.android.apps.messaging",
+        "com.google.android.dialer",
+        "com.google.android.contacts",
+        "com.google.android.calendar",
+        "com.google.android.deskclock",
+        "com.google.android.calculator",
+        "com.google.android.keep",
+        "com.google.android.apps.nbu.files",
+        "com.android.chrome"
     )
-    if (thirdPartyBlock.any { p.contains(it) }) return null
-
-    val isSystemPkg = !app.canUninstall ||
-        p.startsWith("com.android.") ||
+    val hasSystemVendorPrefix = p.startsWith("com.android.") ||
         p.startsWith("com.sec.android.") ||
         p.startsWith("com.samsung.android.") ||
-        p.startsWith("com.google.android.") ||
         p.startsWith("com.miui.") ||
         p.startsWith("com.coloros.") ||
         p.startsWith("com.oplus.") ||
-        p.startsWith("com.vivo.")
+        p.startsWith("com.vivo.") ||
+        p.startsWith("com.oneplus.")
+
+    val isSystemApp = !app.canUninstall || hasSystemVendorPrefix || p in knownCoreSystemPkgs
+    if (!isSystemApp) return null
+
+    // Extra guard: even preinstalled social/media partner apps keep their own logo
+    val keepOwnLogo = listOf(
+        "youtube", "facebook", "instagram", "whatsapp", "spotify", "netflix",
+        "linkedin", "microsoft", "onedrive", "office", "outlook", "gemini",
+        "drive", "docs", "sheets", "meet", "googlequicksearchbox"
+    )
+    if (keepOwnLogo.any { p.contains(it) }) return null
 
     return when {
         p.contains("dialer") || p.contains("incallui") || p == "com.android.phone" ||
-            (isSystemPkg && (l == "phone" || l == "call" || l == "contacts & dialer")) -> SystemIosIconType.PHONE
+            l == "phone" || l == "call" -> SystemIosIconType.PHONE
 
         p.contains("messaging") || p == "com.android.mms" ||
-            (isSystemPkg && (l == "messages" || l == "messaging" || l == "sms")) -> SystemIosIconType.MESSAGES
+            l == "messages" || l == "messaging" -> SystemIosIconType.MESSAGES
 
         (p.contains("camera") && !p.contains("scanner")) ||
-            (isSystemPkg && l == "camera") -> SystemIosIconType.CAMERA
+            l == "camera" -> SystemIosIconType.CAMERA
 
         p.contains("gallery") || p == "com.google.android.apps.photos" ||
-            (isSystemPkg && (l == "gallery" || l == "photos" || l == "album")) -> SystemIosIconType.PHOTOS
+            l == "gallery" || l == "photos" -> SystemIosIconType.PHOTOS
 
-        p == "com.android.settings" || p.contains(".settings") ||
-            (isSystemPkg && l == "settings") -> SystemIosIconType.SETTINGS
+        p == "com.android.settings" || p.endsWith(".settings") ||
+            l == "settings" -> SystemIosIconType.SETTINGS
 
         p.contains("deskclock") || p.contains("clockpackage") ||
-            (isSystemPkg && (l == "clock" || l == "alarm")) -> SystemIosIconType.CLOCK
+            l == "clock" -> SystemIosIconType.CLOCK
 
         p.contains("calculator") || p.contains("popupcalculator") ||
-            (isSystemPkg && l == "calculator") -> SystemIosIconType.CALCULATOR
+            l == "calculator" -> SystemIosIconType.CALCULATOR
 
         p.contains(".contacts") || p == "com.android.contacts" ||
-            (isSystemPkg && l == "contacts") -> SystemIosIconType.CONTACTS
+            l == "contacts" -> SystemIosIconType.CONTACTS
 
         p.contains(".calendar") || p == "com.android.calendar" ||
-            (isSystemPkg && l == "calendar") -> SystemIosIconType.CALENDAR
+            l == "calendar" -> SystemIosIconType.CALENDAR
 
         p.contains("myfiles") || p.contains("documentsui") || p == "com.google.android.apps.nbu.files" ||
-            (isSystemPkg && (l == "my files" || l == "files" || l == "file manager")) -> SystemIosIconType.FILES
+            l == "my files" || l == "files" -> SystemIosIconType.FILES
 
         p.contains("sbrowser") || p == "com.android.browser" || p == "com.android.chrome" ||
-            (isSystemPkg && (l == "internet" || l == "browser" || l == "chrome" || l == "safari")) -> SystemIosIconType.BROWSER
+            l == "internet" || l == "samsung internet" || l == "chrome" -> SystemIosIconType.BROWSER
 
         p == "com.google.android.gm" || p.contains(".email") ||
-            (isSystemPkg && (l == "gmail" || l == "email" || l == "mail")) -> SystemIosIconType.MAIL
+            l == "gmail" || l == "email" || l == "mail" -> SystemIosIconType.MAIL
 
-        p == "com.google.android.apps.maps" ||
-            (isSystemPkg && l == "maps") -> SystemIosIconType.MAPS
+        p == "com.google.android.apps.maps" || l == "maps" -> SystemIosIconType.MAPS
 
-        p.contains("weather") || (isSystemPkg && l == "weather") -> SystemIosIconType.WEATHER
+        p.contains("weather") || l == "weather" -> SystemIosIconType.WEATHER
 
         p.contains("notes") || p == "com.google.android.keep" ||
-            (isSystemPkg && (l == "notes" || l == "samsung notes" || l == "keep notes")) -> SystemIosIconType.NOTES
+            l == "notes" || l == "samsung notes" -> SystemIosIconType.NOTES
 
         p.contains("voicerecorder") || p.contains("soundrecorder") ||
-            (isSystemPkg && (l == "voice recorder" || l == "recorder")) -> SystemIosIconType.RECORDER
+            l == "voice recorder" || l == "recorder" -> SystemIosIconType.RECORDER
 
         p == "com.android.vending" || p.contains("samsungapps") ||
-            (isSystemPkg && (l == "play store" || l == "galaxy store")) -> SystemIosIconType.STORE
+            l == "play store" || l == "galaxy store" -> SystemIosIconType.STORE
 
-        p.contains("compass") || (isSystemPkg && l == "compass") -> SystemIosIconType.COMPASS
+        p.contains("compass") || l == "compass" -> SystemIosIconType.COMPASS
 
         else -> null
     }
@@ -149,18 +165,14 @@ private fun sampleEdgeFillColor(bmp: ImageBitmap): Color {
         val px = IntArray(w * h)
         bmp.readPixels(px)
         val coords = listOf(
-            (w / 2) to 2,
-            (w / 2) to (h - 3),
-            2 to (h / 2),
-            (w - 3) to (h / 2),
-            (w / 4) to 3,
-            (w * 3 / 4) to 3
+            (w / 2) to 2, (w / 2) to (h - 3),
+            2 to (h / 2), (w - 3) to (h / 2),
+            (w / 4) to 3, (w * 3 / 4) to 3
         )
         var rSum = 0L; var gSum = 0L; var bSum = 0L; var cnt = 0L
         for ((x, y) in coords) {
             val c = px[y * w + x]
-            val a = (c ushr 24) and 0xFF
-            if (a > 210) {
+            if (((c ushr 24) and 0xFF) > 210) {
                 rSum += (c ushr 16) and 0xFF
                 gSum += (c ushr 8) and 0xFF
                 bSum += c and 0xFF
@@ -174,9 +186,7 @@ private fun sampleEdgeFillColor(bmp: ImageBitmap): Color {
                 blue = ((bSum / cnt).toInt()).coerceIn(0, 255),
                 alpha = 255
             )
-        } else {
-            Color(0xFFF4F5F8)
-        }
+        } else Color(0xFFF4F5F8)
     }.getOrDefault(Color(0xFFF4F5F8))
 }
 
@@ -187,23 +197,23 @@ fun IosAppIconView(
     useIphoneIcons: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val corner = (size.value * 0.225f).dp
+    val corner = (size.value * 0.228f).dp
     val shape = RoundedCornerShape(corner)
     val sysType = remember(app.pkg, app.name, app.canUninstall, useIphoneIcons) {
         if (useIphoneIcons) detectSystemIosIcon(app) else null
     }
 
     if (sysType != null) {
-        SystemIphoneIconArt(type = sysType, size = size, shape = shape, modifier = modifier)
+        SystemIphone27IconArt(type = sysType, size = size, shape = shape, modifier = modifier)
     } else {
-        // Non-system apps keep their OWN logo inside a proper iPhone squircle with smart edge fill & glass sheen
+        // Downloaded & third-party apps ALWAYS keep their exact original logo inside a clean iOS squircle
         val bgFill = remember(app.pkg, app.icon) { sampleEdgeFillColor(app.icon) }
         Box(
             modifier = modifier
                 .size(size)
                 .clip(shape)
                 .background(bgFill)
-                .border(0.65.dp, Color.White.copy(alpha = 0.28f), shape),
+                .border(0.6.dp, Color.White.copy(alpha = 0.26f), shape),
             contentAlignment = Alignment.Center
         ) {
             Image(
@@ -212,20 +222,16 @@ fun IosAppIconView(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = 1.06f
-                        scaleY = 1.06f
-                    }
+                    .graphicsLayer { scaleX = 1.05f; scaleY = 1.05f }
             )
-            // Subtle iOS 26 top specular glass sheen
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0.0f to Color.White.copy(alpha = 0.20f),
-                            0.36f to Color.White.copy(alpha = 0.03f),
-                            1.0f to Color.Black.copy(alpha = 0.06f)
+                            0.0f to Color.White.copy(alpha = 0.16f),
+                            0.32f to Color.Transparent,
+                            1.0f to Color.Black.copy(alpha = 0.05f)
                         )
                     )
             )
@@ -234,23 +240,27 @@ fun IosAppIconView(
 }
 
 @Composable
-private fun SystemIphoneIconArt(
+private fun SystemIphone27IconArt(
     type: SystemIosIconType,
     size: Dp,
     shape: RoundedCornerShape,
     modifier: Modifier = Modifier
 ) {
-    val dayNum = remember { Calendar.getInstance().get(Calendar.DAY_OF_MONTH).toString() }
+    val nowCal = remember { Calendar.getInstance() }
+    val dayNum = remember { nowCal.get(Calendar.DAY_OF_MONTH).toString() }
     val dayName = remember {
         val days = listOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
-        days[(Calendar.getInstance().get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]
+        days[(nowCal.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]
     }
+    val curHour = remember { nowCal.get(Calendar.HOUR) }
+    val curMin = remember { nowCal.get(Calendar.MINUTE) }
+    val curSec = remember { nowCal.get(Calendar.SECOND) }
 
     Box(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .border(0.75.dp, Color.White.copy(alpha = 0.34f), shape),
+            .border(0.85.dp, Color.White.copy(alpha = 0.42f), shape),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -261,53 +271,88 @@ private fun SystemIphoneIconArt(
 
             when (type) {
                 SystemIosIconType.PHONE -> {
-                    drawRect(Brush.verticalGradient(listOf(Color(0xFF66F27A), Color(0xFF28CD41), Color(0xFF19A830))))
-                    drawPhoneHandset(cx, cy, w * 0.54f, Color.White)
+                    drawRect(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF73FF87), Color(0xFF2CD64B), Color(0xFF139F2F)),
+                            start = Offset(w * 0.2f, 0f),
+                            end = Offset(w * 0.8f, h)
+                        )
+                    )
+                    drawCircle(
+                        Brush.radialGradient(listOf(Color.White.copy(alpha = 0.28f), Color.Transparent), Offset(cx, h * 0.18f), w * 0.65f),
+                        w * 0.65f, Offset(cx, h * 0.18f)
+                    )
+                    // Soft spatial shadow behind handset
+                    drawPhoneHandset(cx, cy + h * 0.025f, w * 0.55f, Color.Black.copy(alpha = 0.18f))
+                    drawPhoneHandset(cx, cy, w * 0.55f, Color.White)
                 }
 
                 SystemIosIconType.MESSAGES -> {
-                    drawRect(Brush.verticalGradient(listOf(Color(0xFF68F37C), Color(0xFF2AC845), Color(0xFF18A42E))))
-                    drawOval(Color.White, Offset(w * 0.19f, h * 0.23f), Size(w * 0.62f, h * 0.47f))
+                    drawRect(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF72FF89), Color(0xFF2BD248), Color(0xFF149E2D)),
+                            start = Offset(w * 0.2f, 0f),
+                            end = Offset(w * 0.8f, h)
+                        )
+                    )
+                    // Shadow + glossy speech bubble
+                    drawOval(Color.Black.copy(alpha = 0.15f), Offset(w * 0.18f, h * 0.24f), Size(w * 0.64f, h * 0.49f))
+                    drawOval(Color.White, Offset(w * 0.18f, h * 0.21f), Size(w * 0.64f, h * 0.49f))
                     val tail = Path().apply {
-                        moveTo(w * 0.34f, h * 0.64f)
-                        lineTo(w * 0.23f, h * 0.77f)
-                        lineTo(w * 0.46f, h * 0.68f)
+                        moveTo(w * 0.34f, h * 0.63f)
+                        lineTo(w * 0.21f, h * 0.78f)
+                        lineTo(w * 0.47f, h * 0.67f)
                         close()
                     }
                     drawPath(tail, Color.White)
                 }
 
                 SystemIosIconType.CAMERA -> {
-                    drawRect(Brush.verticalGradient(listOf(Color(0xFFE7E9EE), Color(0xFFC5C9D2), Color(0xFFA7ACB7))))
-                    // Camera body
-                    drawRoundRect(
-                        color = Color(0xFF23262D),
-                        topLeft = Offset(w * 0.15f, h * 0.27f),
-                        size = Size(w * 0.70f, h * 0.48f),
-                        cornerRadius = CornerRadius(w * 0.10f, w * 0.10f)
+                    drawRect(
+                        Brush.verticalGradient(listOf(Color(0xFFECEEF3), Color(0xFFC8CDD6), Color(0xFFA2A8B4)))
                     )
-                    // Top prism bump
+                    // Drop shadow
                     drawRoundRect(
-                        color = Color(0xFF23262D),
-                        topLeft = Offset(w * 0.34f, h * 0.20f),
-                        size = Size(w * 0.32f, h * 0.12f),
-                        cornerRadius = CornerRadius(w * 0.04f, w * 0.04f)
+                        Color.Black.copy(alpha = 0.22f),
+                        Offset(w * 0.14f, h * 0.29f),
+                        Size(w * 0.72f, h * 0.48f),
+                        CornerRadius(w * 0.11f, w * 0.11f)
                     )
-                    // Yellow iOS indicator dot
-                    drawCircle(Color(0xFFFFD60A), w * 0.032f, Offset(w * 0.24f, h * 0.36f))
-                    // Multi-ring glass lens
-                    drawCircle(Color(0xFF8E95A2), w * 0.18f, Offset(cx, h * 0.52f))
-                    drawCircle(Color(0xFF11151F), w * 0.145f, Offset(cx, h * 0.52f))
+                    // Titanium camera chassis
+                    drawRoundRect(
+                        Brush.verticalGradient(listOf(Color(0xFF3A3E48), Color(0xFF1E2128))),
+                        Offset(w * 0.14f, h * 0.26f),
+                        Size(w * 0.72f, h * 0.49f),
+                        CornerRadius(w * 0.11f, w * 0.11f)
+                    )
+                    // Top prism housing
+                    drawRoundRect(
+                        Brush.verticalGradient(listOf(Color(0xFF424752), Color(0xFF252830))),
+                        Offset(w * 0.33f, h * 0.18f),
+                        Size(w * 0.34f, h * 0.13f),
+                        CornerRadius(w * 0.045f, w * 0.045f)
+                    )
+                    // Shutter knob & amber flash dot
+                    drawRoundRect(Color(0xFF565B67), Offset(w * 0.20f, h * 0.22f), Size(w * 0.09f, h * 0.05f), CornerRadius(w * 0.02f, w * 0.02f))
+                    drawCircle(Color(0xFFFFD60A), w * 0.033f, Offset(w * 0.75f, h * 0.36f))
+                    // Multi-ring metallic & sapphire lens
+                    drawCircle(Brush.linearGradient(listOf(Color(0xFFD5DAE3), Color(0xFF6B7280))), w * 0.19f, Offset(cx, h * 0.51f))
+                    drawCircle(Color(0xFF10131A), w * 0.155f, Offset(cx, h * 0.51f))
                     drawCircle(
-                        Brush.radialGradient(listOf(Color(0xFF2D6CDF), Color(0xFF0C1A38)), Offset(cx - w * 0.03f, h * 0.49f), w * 0.12f),
-                        w * 0.095f,
-                        Offset(cx, h * 0.52f)
+                        Brush.radialGradient(
+                            listOf(Color(0xFF4387FF), Color(0xFF18367A), Color(0xFF0A1024)),
+                            Offset(cx - w * 0.03f, h * 0.48f),
+                            w * 0.125f
+                        ),
+                        w * 0.11f,
+                        Offset(cx, h * 0.51f)
                     )
-                    drawCircle(Color.White.copy(alpha = 0.65f), w * 0.026f, Offset(cx - w * 0.035f, h * 0.485f))
+                    drawCircle(Color(0xFF9BE7FF).copy(alpha = 0.75f), w * 0.03f, Offset(cx - w * 0.04f, h * 0.47f))
+                    drawCircle(Color(0xFFD2A8FF).copy(alpha = 0.45f), w * 0.018f, Offset(cx + w * 0.045f, h * 0.545f))
                 }
 
                 SystemIosIconType.PHOTOS -> {
-                    drawRect(Color.White)
+                    drawRect(Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF3F5F9))))
                     val petalColors = listOf(
                         Color(0xFFFF3B30), Color(0xFFFF9500), Color(0xFFFFCC00), Color(0xFF34C759),
                         Color(0xFF00C7BE), Color(0xFF007AFF), Color(0xFF5856D6), Color(0xFFAF52DE)
@@ -315,242 +360,310 @@ private fun SystemIphoneIconArt(
                     for (i in 0 until 8) {
                         rotate(degrees = i * 45f, pivot = Offset(cx, cy)) {
                             drawRoundRect(
-                                color = petalColors[i].copy(alpha = 0.86f),
-                                topLeft = Offset(cx - w * 0.085f, h * 0.13f),
-                                size = Size(w * 0.17f, h * 0.31f),
-                                cornerRadius = CornerRadius(w * 0.085f, w * 0.085f)
+                                brush = Brush.verticalGradient(
+                                    listOf(petalColors[i].copy(alpha = 0.94f), petalColors[i].copy(alpha = 0.72f))
+                                ),
+                                topLeft = Offset(cx - w * 0.092f, h * 0.11f),
+                                size = Size(w * 0.184f, h * 0.33f),
+                                cornerRadius = CornerRadius(w * 0.092f, w * 0.092f)
                             )
                         }
                     }
-                    drawCircle(Color.White, w * 0.07f, Offset(cx, cy))
+                    drawCircle(Color.White.copy(alpha = 0.95f), w * 0.065f, Offset(cx, cy))
                 }
 
                 SystemIosIconType.SETTINGS -> {
-                    drawRect(Brush.verticalGradient(listOf(Color(0xFFD6DAE2), Color(0xFF9EA4B0), Color(0xFF7B818E))))
-                    drawCircle(Color(0xFF363A43), w * 0.38f, Offset(cx, cy))
-                    drawCircle(Color.White, w * 0.34f, Offset(cx, cy), style = Stroke(width = w * 0.025f))
-                    for (i in 0 until 12) {
-                        val ang = Math.toRadians(i * 30.0)
-                        val r1 = w * 0.18f
-                        val r2 = w * 0.33f
+                    drawRect(Brush.verticalGradient(listOf(Color(0xFFDDE1E9), Color(0xFFA0A7B4), Color(0xFF757B87))))
+                    // Outer dark bezel
+                    drawCircle(Brush.verticalGradient(listOf(Color(0xFF424752), Color(0xFF20232A))), w * 0.40f, Offset(cx, cy))
+                    // 18 precision gear teeth around ring
+                    for (i in 0 until 18) {
+                        val ang = Math.toRadians(i * 20.0)
+                        val r1 = w * 0.30f
+                        val r2 = w * 0.38f
                         drawLine(
-                            color = Color(0xFFC5CAD3),
+                            color = Color(0xFFE2E6EE),
                             start = Offset(cx + (cos(ang) * r1).toFloat(), cy + (sin(ang) * r1).toFloat()),
                             end = Offset(cx + (cos(ang) * r2).toFloat(), cy + (sin(ang) * r2).toFloat()),
-                            strokeWidth = w * 0.045f,
+                            strokeWidth = w * 0.042f,
                             cap = StrokeCap.Round
                         )
                     }
-                    drawCircle(Color(0xFF8C929E), w * 0.16f, Offset(cx, cy))
-                    drawCircle(Color(0xFF2B2F37), w * 0.08f, Offset(cx, cy))
+                    drawCircle(Brush.verticalGradient(listOf(Color(0xFFCFD4DE), Color(0xFF8B92A0))), w * 0.31f, Offset(cx, cy), style = Stroke(width = w * 0.065f))
+                    // Inner radial spokes
+                    for (i in 0 until 6) {
+                        val ang = Math.toRadians(i * 60.0)
+                        drawLine(
+                            color = Color(0xFFD7DCE6),
+                            start = Offset(cx + (cos(ang) * w * 0.10f).toFloat(), cy + (sin(ang) * w * 0.10f).toFloat()),
+                            end = Offset(cx + (cos(ang) * w * 0.27f).toFloat(), cy + (sin(ang) * w * 0.27f).toFloat()),
+                            strokeWidth = w * 0.048f,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                    drawCircle(Brush.verticalGradient(listOf(Color(0xFFBFC5D0), Color(0xFF7B818E))), w * 0.15f, Offset(cx, cy))
+                    drawCircle(Color(0xFF242830), w * 0.075f, Offset(cx, cy))
                 }
 
                 SystemIosIconType.CLOCK -> {
-                    drawRect(Color(0xFF141519))
-                    drawCircle(Color.White, w * 0.41f, Offset(cx, cy))
+                    drawRect(Brush.verticalGradient(listOf(Color(0xFF24262C), Color(0xFF0E0F12))))
+                    drawCircle(Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF0F2F6))), w * 0.42f, Offset(cx, cy))
                     for (i in 0 until 12) {
                         val ang = Math.toRadians(i * 30.0 - 90.0)
-                        val rOut = w * 0.36f
-                        val rIn = w * 0.31f
+                        val isCardinal = i % 3 == 0
+                        val rOut = w * 0.37f
+                        val rIn = if (isCardinal) w * 0.295f else w * 0.32f
                         drawLine(
-                            color = Color(0xFF1C1C1E),
+                            color = Color(0xFF1A1B1E),
                             start = Offset(cx + (cos(ang) * rIn).toFloat(), cy + (sin(ang) * rIn).toFloat()),
                             end = Offset(cx + (cos(ang) * rOut).toFloat(), cy + (sin(ang) * rOut).toFloat()),
-                            strokeWidth = w * 0.022f,
+                            strokeWidth = if (isCardinal) w * 0.032f else w * 0.018f,
                             cap = StrokeCap.Round
                         )
                     }
-                    // Hour hand
-                    drawLine(Color(0xFF1C1C1E), Offset(cx, cy), Offset(cx - w * 0.14f, cy - h * 0.10f), w * 0.036f, StrokeCap.Round)
-                    // Minute hand
-                    drawLine(Color(0xFF1C1C1E), Offset(cx, cy), Offset(cx + w * 0.19f, cy - h * 0.18f), w * 0.028f, StrokeCap.Round)
-                    // Orange-red second hand
-                    drawLine(Color(0xFFFF9500), Offset(cx, cy + h * 0.07f), Offset(cx + w * 0.06f, cy - h * 0.28f), w * 0.015f, StrokeCap.Round)
-                    drawCircle(Color(0xFFFF9500), w * 0.026f, Offset(cx, cy))
+                    // Real current-time hour, minute, and orange second hands
+                    val hAng = Math.toRadians((curHour + curMin / 60.0) * 30.0 - 90.0)
+                    val mAng = Math.toRadians(curMin * 6.0 - 90.0)
+                    val sAng = Math.toRadians(curSec * 6.0 - 90.0)
+                    drawLine(
+                        Color(0xFF16171A), Offset(cx, cy),
+                        Offset(cx + (cos(hAng) * w * 0.20f).toFloat(), cy + (sin(hAng) * w * 0.20f).toFloat()),
+                        w * 0.042f, StrokeCap.Round
+                    )
+                    drawLine(
+                        Color(0xFF16171A), Offset(cx, cy),
+                        Offset(cx + (cos(mAng) * w * 0.30f).toFloat(), cy + (sin(mAng) * w * 0.30f).toFloat()),
+                        w * 0.030f, StrokeCap.Round
+                    )
+                    drawLine(
+                        Color(0xFFFF9500),
+                        Offset(cx - (cos(sAng) * w * 0.07f).toFloat(), cy - (sin(sAng) * w * 0.07f).toFloat()),
+                        Offset(cx + (cos(sAng) * w * 0.33f).toFloat(), cy + (sin(sAng) * w * 0.33f).toFloat()),
+                        w * 0.016f, StrokeCap.Round
+                    )
+                    drawCircle(Color(0xFFFF9500), w * 0.030f, Offset(cx, cy))
+                    drawCircle(Color.White, w * 0.012f, Offset(cx, cy))
                 }
 
                 SystemIosIconType.CALCULATOR -> {
-                    drawRect(Color(0xFF1C1C1E))
-                    // Display bar
+                    drawRect(Brush.verticalGradient(listOf(Color(0xFF2A2B30), Color(0xFF121316))))
+                    // Glass top screen display
                     drawRoundRect(
-                        color = Color(0xFF2C2C2E),
-                        topLeft = Offset(w * 0.16f, h * 0.14f),
-                        size = Size(w * 0.68f, h * 0.17f),
-                        cornerRadius = CornerRadius(w * 0.04f, w * 0.04f)
+                        Brush.verticalGradient(listOf(Color(0xFF3E4047), Color(0xFF282A30))),
+                        Offset(w * 0.14f, h * 0.13f),
+                        Size(w * 0.72f, h * 0.20f),
+                        CornerRadius(w * 0.055f, w * 0.055f)
                     )
-                    val cols = 3
-                    val rows = 3
-                    val startX = w * 0.24f
-                    val startY = h * 0.43f
-                    val stepX = w * 0.26f
-                    val stepY = h * 0.21f
-                    val btnR = w * 0.085f
-                    for (r in 0 until rows) {
-                        for (c in 0 until cols) {
-                            val btnColor = when {
-                                c == 2 -> Color(0xFFFF9F0A)
-                                r == 0 -> Color(0xFF636366)
-                                else -> Color(0xFF3A3A3C)
-                            }
-                            drawCircle(btnColor, btnR, Offset(startX + c * stepX, startY + r * stepY))
-                        }
-                    }
+                    // 2x2 iOS 27 bold math buttons (+, -, x, =)
+                    val r = w * 0.145f
+                    val lx = w * 0.32f; val rx = w * 0.68f
+                    val ty = h * 0.51f; val by = h * 0.79f
+                    drawCircle(Color(0xFF4A4C54), r, Offset(lx, ty))
+                    drawCircle(Color(0xFF4A4C54), r, Offset(rx, ty))
+                    drawCircle(Color(0xFF4A4C54), r, Offset(lx, by))
+                    drawCircle(Brush.verticalGradient(listOf(Color(0xFFFFB340), Color(0xFFFF9500))), r, Offset(rx, by))
+
+                    val sw = w * 0.032f
+                    val s = w * 0.068f
+                    // Plus
+                    drawLine(Color.White, Offset(lx - s, ty), Offset(lx + s, ty), sw, StrokeCap.Round)
+                    drawLine(Color.White, Offset(lx, ty - s), Offset(lx, ty + s), sw, StrokeCap.Round)
+                    // Minus
+                    drawLine(Color.White, Offset(rx - s, ty), Offset(rx + s, ty), sw, StrokeCap.Round)
+                    // Multiply
+                    val ms = s * 0.78f
+                    drawLine(Color.White, Offset(lx - ms, by - ms), Offset(lx + ms, by + ms), sw, StrokeCap.Round)
+                    drawLine(Color.White, Offset(lx + ms, by - ms), Offset(lx - ms, by + ms), sw, StrokeCap.Round)
+                    // Equals
+                    drawLine(Color.White, Offset(rx - s, by - s * 0.42f), Offset(rx + s, by - s * 0.42f), sw, StrokeCap.Round)
+                    drawLine(Color.White, Offset(rx - s, by + s * 0.42f), Offset(rx + s, by + s * 0.42f), sw, StrokeCap.Round)
                 }
 
                 SystemIosIconType.CONTACTS -> {
-                    drawRect(Brush.verticalGradient(listOf(Color(0xFFF6F6F8), Color(0xFFE3E4E8))))
-                    // Right rainbow index tabs
-                    val tabColors = listOf(Color(0xFFFF3B30), Color(0xFFFF9500), Color(0xFF34C759), Color(0xFF007AFF))
+                    drawRect(Brush.verticalGradient(listOf(Color(0xFFFAFBFD), Color(0xFFE5E7EE))))
+                    val tabColors = listOf(Color(0xFFFF453A), Color(0xFFFF9F0A), Color(0xFF30D158), Color(0xFF0A84FF))
                     tabColors.forEachIndexed { idx, col ->
-                        drawRect(col, Offset(w * 0.86f, h * (0.12f + idx * 0.20f)), Size(w * 0.14f, h * 0.18f))
+                        drawRoundRect(
+                            col,
+                            Offset(w * 0.84f, h * (0.10f + idx * 0.21f)),
+                            Size(w * 0.16f, h * 0.18f),
+                            CornerRadius(w * 0.03f, w * 0.03f)
+                        )
                     }
-                    drawCircle(Color(0xFF8E8E93), w * 0.13f, Offset(w * 0.45f, h * 0.38f))
+                    drawCircle(Brush.verticalGradient(listOf(Color(0xFFA0A5B1), Color(0xFF767B86))), w * 0.145f, Offset(w * 0.43f, h * 0.37f))
                     drawArc(
-                        color = Color(0xFF8E8E93),
-                        startAngle = 180f,
-                        sweepAngle = 180f,
-                        useCenter = true,
-                        topLeft = Offset(w * 0.23f, h * 0.53f),
-                        size = Size(w * 0.44f, h * 0.34f)
+                        brush = Brush.verticalGradient(listOf(Color(0xFF9EA3AF), Color(0xFF727782))),
+                        startAngle = 180f, sweepAngle = 180f, useCenter = true,
+                        topLeft = Offset(w * 0.19f, h * 0.53f), size = Size(w * 0.48f, h * 0.36f)
                     )
                 }
 
                 SystemIosIconType.CALENDAR -> {
-                    drawRect(Color.White)
-                    drawRect(Color(0xFFFF3B30), Offset.Zero, Size(w, h * 0.31f))
+                    drawRect(Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF3F4F8))))
+                    drawRect(Brush.verticalGradient(listOf(Color(0xFFFF4D42), Color(0xFFE62B22))), Offset.Zero, Size(w, h * 0.31f))
                 }
 
                 SystemIosIconType.FILES -> {
-                    drawRect(Color.White)
+                    drawRect(Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF1F5FB))))
                     val tab = Path().apply {
-                        moveTo(w * 0.16f, h * 0.32f)
-                        lineTo(w * 0.16f, h * 0.25f)
-                        lineTo(w * 0.42f, h * 0.25f)
-                        lineTo(w * 0.49f, h * 0.32f)
+                        moveTo(w * 0.14f, h * 0.33f)
+                        lineTo(w * 0.14f, h * 0.23f)
+                        lineTo(w * 0.41f, h * 0.23f)
+                        lineTo(w * 0.49f, h * 0.31f)
+                        lineTo(w * 0.86f, h * 0.31f)
+                        lineTo(w * 0.86f, h * 0.39f)
+                        lineTo(w * 0.14f, h * 0.39f)
                         close()
                     }
-                    drawPath(tab, Color(0xFF36A3F7))
+                    drawPath(tab, Color(0xFF1982F5))
                     drawRoundRect(
-                        brush = Brush.verticalGradient(listOf(Color(0xFF5AC8FA), Color(0xFF007AFF))),
-                        topLeft = Offset(w * 0.16f, h * 0.31f),
-                        size = Size(w * 0.68f, h * 0.46f),
-                        cornerRadius = CornerRadius(w * 0.08f, w * 0.08f)
+                        Brush.verticalGradient(listOf(Color(0xFF66D1FF), Color(0xFF007AFF), Color(0xFF005ED9))),
+                        Offset(w * 0.14f, h * 0.32f),
+                        Size(w * 0.72f, h * 0.46f),
+                        CornerRadius(w * 0.09f, w * 0.09f)
                     )
+                    // Specular pocket lip
+                    drawLine(Color.White.copy(alpha = 0.45f), Offset(w * 0.19f, h * 0.38f), Offset(w * 0.81f, h * 0.38f), w * 0.018f, StrokeCap.Round)
                 }
 
                 SystemIosIconType.BROWSER -> {
-                    drawRect(Brush.verticalGradient(listOf(Color(0xFF5AC8FA), Color(0xFF007AFF))))
-                    drawCircle(Color.White, w * 0.39f, Offset(cx, cy))
-                    drawCircle(Brush.radialGradient(listOf(Color(0xFF32ADE6), Color(0xFF0066DD))), w * 0.34f, Offset(cx, cy))
+                    drawRect(Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFEEF2F8))))
+                    drawCircle(
+                        Brush.radialGradient(listOf(Color(0xFF4CD2FF), Color(0xFF0A84FF), Color(0xFF0055D4))),
+                        w * 0.41f, Offset(cx, cy)
+                    )
+                    // 24 crisp Safari compass ticks
+                    for (i in 0 until 24) {
+                        val ang = Math.toRadians(i * 15.0)
+                        val rOut = w * 0.38f
+                        val rIn = if (i % 2 == 0) w * 0.32f else w * 0.345f
+                        drawLine(
+                            color = Color.White.copy(alpha = if (i % 2 == 0) 0.92f else 0.55f),
+                            start = Offset(cx + (cos(ang) * rIn).toFloat(), cy + (sin(ang) * rIn).toFloat()),
+                            end = Offset(cx + (cos(ang) * rOut).toFloat(), cy + (sin(ang) * rOut).toFloat()),
+                            strokeWidth = w * 0.015f,
+                            cap = StrokeCap.Round
+                        )
+                    }
                     val redNeedle = Path().apply {
-                        moveTo(cx + w * 0.18f, cy - h * 0.18f)
-                        lineTo(cx + w * 0.045f, cy + h * 0.045f)
-                        lineTo(cx - w * 0.045f, cy - h * 0.045f)
+                        moveTo(cx + w * 0.21f, cy - h * 0.21f)
+                        lineTo(cx + w * 0.052f, cy + h * 0.052f)
+                        lineTo(cx - w * 0.052f, cy - h * 0.052f)
                         close()
                     }
                     val whiteNeedle = Path().apply {
-                        moveTo(cx - w * 0.18f, cy + h * 0.18f)
-                        lineTo(cx + w * 0.045f, cy + h * 0.045f)
-                        lineTo(cx - w * 0.045f, cy - h * 0.045f)
+                        moveTo(cx - w * 0.21f, cy + h * 0.21f)
+                        lineTo(cx + w * 0.052f, cy + h * 0.052f)
+                        lineTo(cx - w * 0.052f, cy - h * 0.052f)
                         close()
                     }
                     drawPath(redNeedle, Color(0xFFFF3B30))
                     drawPath(whiteNeedle, Color.White)
-                    drawCircle(Color(0xFFD1D1D6), w * 0.03f, Offset(cx, cy))
+                    drawCircle(Color(0xFFE5E7EB), w * 0.032f, Offset(cx, cy))
                 }
 
                 SystemIosIconType.MAIL -> {
-                    drawRect(Brush.verticalGradient(listOf(Color(0xFF1D7EF2), Color(0xFF5AC8FA))))
-                    drawRoundRect(
-                        color = Color.White,
-                        topLeft = Offset(w * 0.16f, h * 0.28f),
-                        size = Size(w * 0.68f, h * 0.44f),
-                        cornerRadius = CornerRadius(w * 0.06f, w * 0.06f)
-                    )
+                    drawRect(Brush.verticalGradient(listOf(Color(0xFF0F6EF0), Color(0xFF39A4FF), Color(0xFF6DD4FF))))
+                    drawRoundRect(Color.Black.copy(alpha = 0.14f), Offset(w * 0.15f, h * 0.30f), Size(w * 0.70f, h * 0.45f), CornerRadius(w * 0.07f, w * 0.07f))
+                    drawRoundRect(Color.White, Offset(w * 0.15f, h * 0.27f), Size(w * 0.70f, h * 0.45f), CornerRadius(w * 0.07f, w * 0.07f))
                     val flap = Path().apply {
-                        moveTo(w * 0.18f, h * 0.30f)
-                        lineTo(cx, h * 0.53f)
-                        lineTo(w * 0.82f, h * 0.30f)
+                        moveTo(w * 0.17f, h * 0.29f)
+                        lineTo(cx, h * 0.54f)
+                        lineTo(w * 0.83f, h * 0.29f)
                     }
-                    drawPath(flap, Color(0xFF2889F5), style = Stroke(width = w * 0.036f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    drawPath(flap, Color(0xFF288AF6), style = Stroke(width = w * 0.038f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
 
                 SystemIosIconType.MAPS -> {
-                    drawRect(Color(0xFFF3EFE6))
-                    drawRect(Color(0xFF66D47E), Offset(0f, h * 0.58f), Size(w * 0.48f, h * 0.42f))
-                    drawRect(Color(0xFF64D2FF), Offset(w * 0.64f, 0f), Size(w * 0.36f, h * 0.46f))
-                    // Roads
-                    drawLine(Color.White, Offset(0f, h * 0.48f), Offset(w, h * 0.48f), w * 0.11f)
+                    drawRect(Color(0xFFF4F1E8))
+                    drawRect(Color(0xFF65DA80), Offset(0f, h * 0.56f), Size(w * 0.48f, h * 0.44f))
+                    drawRect(Color(0xFF5AC8FA), Offset(w * 0.62f, 0f), Size(w * 0.38f, h * 0.46f))
+                    drawLine(Color.White, Offset(0f, h * 0.48f), Offset(w, h * 0.48f), w * 0.12f)
                     drawLine(Color(0xFFFFCC00), Offset(w * 0.48f, 0f), Offset(w * 0.48f, h), w * 0.10f)
-                    // Blue iOS navigation circle
-                    drawCircle(Color(0xFF007AFF), w * 0.17f, Offset(w * 0.48f, h * 0.48f))
+                    drawCircle(Color.White, w * 0.20f, Offset(w * 0.48f, h * 0.48f))
+                    drawCircle(Brush.verticalGradient(listOf(Color(0xFF339DFF), Color(0xFF0066E8))), w * 0.165f, Offset(w * 0.48f, h * 0.48f))
                     val arrow = Path().apply {
                         moveTo(w * 0.48f, h * 0.38f)
-                        lineTo(w * 0.55f, h * 0.55f)
-                        lineTo(w * 0.48f, h * 0.51f)
-                        lineTo(w * 0.41f, h * 0.55f)
+                        lineTo(w * 0.555f, h * 0.555f)
+                        lineTo(w * 0.48f, h * 0.515f)
+                        lineTo(w * 0.405f, h * 0.555f)
                         close()
                     }
                     drawPath(arrow, Color.White)
                 }
 
                 SystemIosIconType.WEATHER -> {
-                    drawRect(Brush.verticalGradient(listOf(Color(0xFF1F74E8), Color(0xFF67C6FF))))
-                    drawCircle(Color(0xFFFFD60A), w * 0.18f, Offset(w * 0.37f, h * 0.37f))
-                    drawCircle(Color.White, w * 0.15f, Offset(w * 0.44f, h * 0.56f))
-                    drawCircle(Color.White, w * 0.18f, Offset(w * 0.58f, h * 0.53f))
-                    drawRoundRect(Color.White, Offset(w * 0.28f, h * 0.52f), Size(w * 0.48f, h * 0.21f), CornerRadius(w * 0.10f, w * 0.10f))
+                    drawRect(Brush.verticalGradient(listOf(Color(0xFF1464DF), Color(0xFF3FA5FF), Color(0xFF7FD5FF))))
+                    // Glowing golden sun
+                    drawCircle(Brush.radialGradient(listOf(Color(0xFFFFE64D), Color(0xFFFFB800), Color.Transparent), Offset(w * 0.36f, h * 0.37f), w * 0.28f), w * 0.28f, Offset(w * 0.36f, h * 0.37f))
+                    drawCircle(Brush.verticalGradient(listOf(Color(0xFFFFEE58), Color(0xFFFFB300))), w * 0.175f, Offset(w * 0.36f, h * 0.37f))
+                    // Frosted translucent layered cloud
+                    drawCircle(Color.White.copy(alpha = 0.94f), w * 0.155f, Offset(w * 0.43f, h * 0.56f))
+                    drawCircle(Color.White.copy(alpha = 0.96f), w * 0.195f, Offset(w * 0.59f, h * 0.53f))
+                    drawRoundRect(
+                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.98f), Color(0xFFE5F2FF))),
+                        Offset(w * 0.26f, h * 0.52f),
+                        Size(w * 0.52f, h * 0.22f),
+                        CornerRadius(w * 0.11f, w * 0.11f)
+                    )
                 }
 
                 SystemIosIconType.NOTES -> {
-                    drawRect(Color.White)
-                    drawRect(Brush.verticalGradient(listOf(Color(0xFFFFD60A), Color(0xFFF5B800))), Offset.Zero, Size(w, h * 0.28f))
+                    drawRect(Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF5F5F7))))
+                    drawRect(Brush.verticalGradient(listOf(Color(0xFFFFDE33), Color(0xFFF5B800))), Offset.Zero, Size(w, h * 0.29f))
+                    for (x in 1..7) {
+                        drawCircle(Color(0xFFD0D2D8), w * 0.018f, Offset(w * (x * 0.125f), h * 0.33f))
+                    }
                     for (i in 1..3) {
-                        val y = h * (0.28f + i * 0.18f)
-                        drawLine(Color(0xFFD1D1D6), Offset(w * 0.14f, y), Offset(w * 0.86f, y), w * 0.022f)
+                        val y = h * (0.35f + i * 0.17f)
+                        drawLine(Color(0xFFD6D8DF), Offset(w * 0.12f, y), Offset(w * 0.88f, y), w * 0.022f)
                     }
                 }
 
                 SystemIosIconType.RECORDER -> {
-                    drawRect(Color(0xFF141416))
-                    val heights = listOf(0.16f, 0.34f, 0.52f, 0.26f, 0.58f, 0.40f, 0.20f)
-                    val startX = w * 0.20f
-                    val gap = w * 0.10f
+                    drawRect(Brush.verticalGradient(listOf(Color(0xFF222328), Color(0xFF0E0F12))))
+                    drawLine(Color.White.copy(alpha = 0.22f), Offset(w * 0.10f, cy), Offset(w * 0.90f, cy), w * 0.014f)
+                    val heights = listOf(0.14f, 0.32f, 0.56f, 0.28f, 0.64f, 0.42f, 0.22f, 0.46f, 0.18f)
+                    val startX = w * 0.16f
+                    val gap = w * 0.085f
                     heights.forEachIndexed { idx, hf ->
                         val barH = h * hf
                         drawLine(
                             color = Color(0xFFFF3B30),
                             start = Offset(startX + idx * gap, cy - barH * 0.5f),
                             end = Offset(startX + idx * gap, cy + barH * 0.5f),
-                            strokeWidth = w * 0.036f,
+                            strokeWidth = w * 0.032f,
                             cap = StrokeCap.Round
                         )
                     }
                 }
 
                 SystemIosIconType.STORE -> {
-                    drawRect(Brush.verticalGradient(listOf(Color(0xFF33B5FF), Color(0xFF0066EE))))
-                    drawLine(Color.White, Offset(cx, h * 0.24f), Offset(w * 0.28f, h * 0.72f), w * 0.07f, StrokeCap.Round)
-                    drawLine(Color.White, Offset(cx, h * 0.24f), Offset(w * 0.72f, h * 0.72f), w * 0.07f, StrokeCap.Round)
-                    drawLine(Color.White, Offset(w * 0.23f, h * 0.58f), Offset(w * 0.77f, h * 0.58f), w * 0.07f, StrokeCap.Round)
+                    drawRect(Brush.verticalGradient(listOf(Color(0xFF33B9FF), Color(0xFF0077F5), Color(0xFF0055D9))))
+                    // Iconic Apple App Store 'A' bars
+                    drawLine(Color.White, Offset(cx, h * 0.22f), Offset(w * 0.25f, h * 0.74f), w * 0.075f, StrokeCap.Round)
+                    drawLine(Color.White, Offset(cx, h * 0.22f), Offset(w * 0.75f, h * 0.74f), w * 0.075f, StrokeCap.Round)
+                    drawLine(Color.White, Offset(w * 0.20f, h * 0.59f), Offset(w * 0.80f, h * 0.59f), w * 0.075f, StrokeCap.Round)
                 }
 
                 SystemIosIconType.COMPASS -> {
-                    drawRect(Color(0xFF1C1C1E))
-                    drawCircle(Color.White, w * 0.38f, Offset(cx, cy), style = Stroke(width = w * 0.025f))
-                    val n1 = Path().apply { moveTo(cx, h * 0.20f); lineTo(cx + w * 0.06f, cy); lineTo(cx - w * 0.06f, cy); close() }
-                    val n2 = Path().apply { moveTo(cx, h * 0.80f); lineTo(cx + w * 0.06f, cy); lineTo(cx - w * 0.06f, cy); close() }
+                    drawRect(Brush.verticalGradient(listOf(Color(0xFF282A30), Color(0xFF101114))))
+                    drawCircle(Color.White.copy(alpha = 0.85f), w * 0.39f, Offset(cx, cy), style = Stroke(width = w * 0.025f))
+                    val n1 = Path().apply { moveTo(cx, h * 0.18f); lineTo(cx + w * 0.065f, cy); lineTo(cx - w * 0.065f, cy); close() }
+                    val n2 = Path().apply { moveTo(cx, h * 0.82f); lineTo(cx + w * 0.065f, cy); lineTo(cx - w * 0.065f, cy); close() }
                     drawPath(n1, Color(0xFFFF3B30))
                     drawPath(n2, Color.White)
+                    drawCircle(Color(0xFF202227), w * 0.03f, Offset(cx, cy))
                 }
             }
 
-            // iOS 26 top liquid-glass rim sheen on all system icons
+            // iOS 27 Liquid Glass top specular dome & subtle bottom bounce sheen
             drawRect(
                 brush = Brush.verticalGradient(
-                    0.0f to Color.White.copy(alpha = 0.26f),
-                    0.35f to Color.White.copy(alpha = 0.04f),
-                    1.0f to Color.Black.copy(alpha = 0.08f)
+                    0.0f to Color.White.copy(alpha = 0.32f),
+                    0.28f to Color.White.copy(alpha = 0.06f),
+                    0.78f to Color.Transparent,
+                    1.0f to Color.White.copy(alpha = 0.14f)
                 )
             )
         }
@@ -559,7 +672,7 @@ private fun SystemIphoneIconArt(
             Text(
                 text = dayName,
                 color = Color.White,
-                fontSize = (size.value * 0.14f).sp,
+                fontSize = (size.value * 0.145f).sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -567,12 +680,12 @@ private fun SystemIphoneIconArt(
             )
             Text(
                 text = dayNum,
-                color = Color(0xFF1C1C1E),
-                fontSize = (size.value * 0.44f).sp,
+                color = Color(0xFF18191D),
+                fontSize = (size.value * 0.45f).sp,
                 fontWeight = FontWeight.Light,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .graphicsLayer { translationY = -size.value * 0.05f }
+                    .graphicsLayer { translationY = -size.value * 0.04f }
             )
         }
     }

@@ -1,5 +1,6 @@
 package com.vanraj.ios26
 
+import android.app.Activity
 import android.app.NotificationManager
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
@@ -17,11 +18,13 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.compose.runtime.*
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 @Immutable
 data class LiveSystemStates(
@@ -33,6 +36,7 @@ data class LiveSystemStates(
     val autoRotateOn: Boolean = false,
     val dndOn: Boolean = false,
     val silentOn: Boolean = false,
+    val autoBrightnessOn: Boolean = false,
     val brightness: Float = 0.5f,
     val volume: Float = 0.5f
 )
@@ -45,7 +49,7 @@ object SystemToggleController {
         val hotspotOn = runCatching {
             val mState = wifiMgr?.javaClass?.getMethod("getWifiApState")
             val state = (mState?.invoke(wifiMgr) as? Int) ?: -1
-            if (state >= 0) state == 13 // WIFI_AP_STATE_ENABLED
+            if (state >= 0) state == 13
             else {
                 val mEnabled = wifiMgr?.javaClass?.getMethod("isWifiApEnabled")
                 (mEnabled?.invoke(wifiMgr) as? Boolean) == true
@@ -75,14 +79,30 @@ object SystemToggleController {
             f != NotificationManager.INTERRUPTION_FILTER_ALL && f != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
         }.getOrDefault(false)
 
-        val brightness = runCatching {
-            (Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f).coerceIn(0f, 1f)
-        }.getOrDefault(0.5f)
-
         val silentOn = runCatching {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             am != null && am.ringerMode != AudioManager.RINGER_MODE_NORMAL
         }.getOrDefault(false)
+
+        val autoBrightnessOn = runCatching {
+            Settings.System.getInt(
+                context.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            ) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+        }.getOrDefault(false)
+
+        val brightness = runCatching {
+            val fVal = runCatching {
+                Settings.System.getFloat(context.contentResolver, "screen_brightness_float", -1f)
+            }.getOrDefault(-1f)
+            if (fVal in 0f..1f) {
+                fVal.coerceIn(0.01f, 1f)
+            } else {
+                (Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f)
+                    .coerceIn(0.01f, 1f)
+            }
+        }.getOrDefault(0.5f)
 
         val volume = runCatching {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -100,9 +120,19 @@ object SystemToggleController {
             autoRotateOn = autoRotateOn,
             dndOn = dndOn,
             silentOn = silentOn,
+            autoBrightnessOn = autoBrightnessOn,
             brightness = brightness,
             volume = volume
         )
+    }
+
+    fun openWriteSettingsPermission(context: Context) {
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
     }
 
     fun toggleWifi(context: Context) {
@@ -151,7 +181,6 @@ object SystemToggleController {
     }
 
     fun toggleAirplane(context: Context) {
-        // Real Samsung One UI Airplane Mode toggle (never fakes ON when OS blocks silent radio toggle)
         runCatching {
             context.startActivity(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure {
@@ -160,7 +189,6 @@ object SystemToggleController {
     }
 
     fun toggleHotspot(context: Context) {
-        // Opens Samsung One UI's direct Mobile Hotspot & Tethering switch
         val launched = runCatching {
             val intent = Intent(Intent.ACTION_MAIN).apply {
                 component = ComponentName("com.android.settings", "com.android.settings.TetherSettings")
@@ -183,12 +211,7 @@ object SystemToggleController {
             Settings.System.putInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, next)
             return next == 1
         }
-        runCatching {
-            context.startActivity(
-                Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        }
+        openWriteSettingsPermission(context)
         return readAllStates(context).autoRotateOn
     }
 
@@ -204,9 +227,8 @@ object SystemToggleController {
         runCatching {
             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
-        return false
+        return readAllStates(context).dndOn
     }
-
 
     fun toggleSilent(context: Context): Boolean {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
@@ -223,19 +245,62 @@ object SystemToggleController {
         return am.ringerMode != AudioManager.RINGER_MODE_NORMAL
     }
 
-    fun setBrightness(context: Context, fraction: Float) {
-        if (!Settings.System.canWrite(context)) return
-        runCatching {
-            Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
-            Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, (fraction.coerceIn(0.02f, 1f) * 255f).toInt())
+    fun toggleAutoBrightness(context: Context): Boolean {
+        if (!Settings.System.canWrite(context)) {
+            openWriteSettingsPermission(context)
+            return readAllStates(context).autoBrightnessOn
         }
+        val cr = context.contentResolver
+        val curAuto = Settings.System.getInt(
+            cr,
+            Settings.System.SCREEN_BRIGHTNESS_MODE,
+            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+        ) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+        val nextAuto = !curAuto
+        runCatching {
+            Settings.System.putInt(
+                cr,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                if (nextAuto) Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC else Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            )
+            (context as? Activity)?.window?.let { win ->
+                win.attributes = win.attributes.apply {
+                    screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                }
+            }
+        }
+        return nextAuto
+    }
+
+    fun setBrightness(context: Context, fraction: Float): Boolean {
+        val clamped = fraction.coerceIn(0.01f, 1f)
+        if (!Settings.System.canWrite(context)) {
+            return false
+        }
+        val cr = context.contentResolver
+        runCatching {
+            Settings.System.putInt(
+                cr,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            )
+            val intVal = (clamped * 255f).roundToInt().coerceIn(1, 255)
+            Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, intVal)
+            runCatching { Settings.System.putFloat(cr, "screen_brightness_float", clamped) }
+            (context as? Activity)?.window?.let { win ->
+                win.attributes = win.attributes.apply {
+                    screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                }
+            }
+        }
+        return true
     }
 
     fun setVolume(context: Context, fraction: Float) {
         runCatching {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
             val maxV = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            val target = (fraction.coerceIn(0f, 1f) * maxV).toInt().coerceIn(0, maxV)
+            val target = (fraction.coerceIn(0f, 1f) * maxV).roundToInt().coerceIn(0, maxV)
             am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
         }
     }
@@ -290,6 +355,8 @@ fun rememberLiveSystemStates(activePolling: Boolean = true): LiveSystemStates {
             cr.registerContentObserver(Settings.Global.getUriFor("mobile_data"), false, observer)
             cr.registerContentObserver(Settings.System.getUriFor(Settings.System.ACCELEROMETER_ROTATION), false, observer)
             cr.registerContentObserver(Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS), false, observer)
+            cr.registerContentObserver(Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE), false, observer)
+            cr.registerContentObserver(Settings.System.getUriFor("screen_brightness_float"), false, observer)
         }
 
         onDispose {

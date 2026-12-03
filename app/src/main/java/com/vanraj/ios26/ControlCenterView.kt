@@ -147,7 +147,9 @@ fun ControlCenterView(
     var isPlaying by remember { mutableStateOf(mediaInfo.isPlaying) }
     var musicProgress by remember { mutableFloatStateOf(0f) }
 
-    var brightness by remember { mutableFloatStateOf(SystemBrightnessHelper.getCurrentBrightness(context)) }
+    var brightness by remember { mutableFloatStateOf(SystemToggleController.readAllStates(context).brightness) }
+    var autoBrightnessOn by remember { mutableStateOf(SystemToggleController.readAllStates(context).autoBrightnessOn) }
+    var lastManualBrightMs by remember { mutableLongStateOf(0L) }
     var volume by remember { mutableFloatStateOf(SystemVolumeHelper.getCurrentVolume(context)) }
 
     val liveSys = rememberLiveSystemStates(activePolling = progress > 0.05f)
@@ -160,8 +162,9 @@ fun ControlCenterView(
         rotationLockOn = !liveSys.autoRotateOn
         silentOn = liveSys.silentOn
         focusOn = liveSys.dndOn
+        autoBrightnessOn = liveSys.autoBrightnessOn
     }
-    LaunchedEffect(liveSys.brightness) { brightness = liveSys.brightness }
+    LaunchedEffect(liveSys.brightness) { if (System.currentTimeMillis() - lastManualBrightMs > 900L) brightness = liveSys.brightness }
     LaunchedEffect(liveSys.volume) { volume = liveSys.volume }
 
 
@@ -373,10 +376,12 @@ fun ControlCenterView(
                             value = brightness,
                             onValueChange = { newVal ->
                                 brightness = newVal
-                                if (!SystemBrightnessHelper.canWriteSettings(context) && !askedWritePerm) {
-                                    askedWritePerm = true; SystemBrightnessHelper.openWriteSettingsPage(context)
+                                lastManualBrightMs = System.currentTimeMillis()
+                                autoBrightnessOn = false
+                                if (!SystemToggleController.setBrightness(context, newVal) && !askedWritePerm) {
+                                    askedWritePerm = true
+                                    SystemToggleController.openWriteSettingsPermission(context)
                                 }
-                                SystemBrightnessHelper.setBrightness(context, newVal)
                             },
                             onLongClick = { activePopup = CcPopupType.DISPLAY },
                             fillAlpha = fillAlpha, borderAlpha = borderAlpha, waterdrop = waterdrop, refraction = refraction, blurBmp = tileBlurBmp,
@@ -645,9 +650,67 @@ fun ControlCenterView(
                         }
 
                         CcPopupType.DISPLAY -> {
-                            Text("Display Brightness", color = Color.White, fontSize = 18.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold)
-                            Slider(value = brightness, onValueChange = { brightness = it; SystemBrightnessHelper.setBrightness(context, it) }, valueRange = 0.05f..1f)
-                            PopupMenuRow("Open Display Settings", false, Color(0xFF0A84FF)) { openSettingsAction(context, Settings.ACTION_DISPLAY_SETTINGS); activePopup = null }
+                            Text("Display & Brightness", color = Color.White, fontSize = 18.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold)
+                            Text("${(brightness * 100).toInt()}%", color = Color(0xFFFFD60A), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Slider(
+                                value = brightness,
+                                onValueChange = { v ->
+                                    brightness = v
+                                    lastManualBrightMs = System.currentTimeMillis()
+                                    autoBrightnessOn = false
+                                    if (!SystemToggleController.setBrightness(context, v)) {
+                                        SystemToggleController.openWriteSettingsPermission(context)
+                                    }
+                                },
+                                valueRange = 0.01f..1f
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(if (autoBrightnessOn) Color(0xFF0A84FF).copy(alpha = 0.88f) else Color.White.copy(alpha = 0.14f))
+                                    .clickable {
+                                        autoBrightnessOn = SystemToggleController.toggleAutoBrightness(context)
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("Auto Brightness", color = Color.White, fontSize = 15.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        if (autoBrightnessOn) "Adaptive Brightness On" else "Manual Control",
+                                        color = Color.White.copy(alpha = 0.82f),
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (autoBrightnessOn) Color.White else Color.White.copy(alpha = 0.22f))
+                                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        if (autoBrightnessOn) "ON" else "OFF",
+                                        color = if (autoBrightnessOn) Color(0xFF0A84FF) else Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            if (!Settings.System.canWrite(context)) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xFFFF9500))
+                                        .clickable { SystemToggleController.openWriteSettingsPermission(context) }
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("Allow Modify System Settings (Required)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
 
                         CcPopupType.SOUND -> {
