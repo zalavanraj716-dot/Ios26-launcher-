@@ -4,6 +4,15 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -113,7 +122,7 @@ private fun serializePersistentFolders(folders: List<AppFolderEntry>): String {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun HomeScreenView(
     apps: List<HomeAppItem>,
@@ -155,7 +164,15 @@ fun HomeScreenView(
     val timeStr = remember { SimpleDateFormat("h:mm", Locale.getDefault()).format(Date()) }
     val dateStr = remember { SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date()) }
 
-    LaunchedEffect(searchTrigger) { if (searchTrigger > 0) showSearch = true }
+    var lastHandledSearchTrigger by remember { mutableIntStateOf(searchTrigger) }
+    LaunchedEffect(searchTrigger) {
+        if (searchTrigger > lastHandledSearchTrigger) {
+            lastHandledSearchTrigger = searchTrigger
+            showSearch = true
+        } else {
+            lastHandledSearchTrigger = searchTrigger
+        }
+    }
     LaunchedEffect(Unit) { batteryPct = readBatteryLevel(context) }
 
     val byPkg = remember(apps) { apps.associateBy { it.pkg } }
@@ -860,11 +877,35 @@ fun HomeScreenView(
 
         if (showSearch) {
             Dialog(onDismissRequest = { showSearch = false; searchQuery = "" }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                val focusRequester = remember { FocusRequester() }
+                val keyboardController = LocalSoftwareKeyboardController.current
+                val dialogView = LocalView.current
                 val filtered = remember(orderedApps, searchQuery) {
                     if (searchQuery.isBlank()) orderedApps.take(12) else orderedApps.filter { it.name.contains(searchQuery, ignoreCase = true) }
                 }
+
+                LaunchedEffect(Unit) {
+                    delay(120L)
+                    runCatching { focusRequester.requestFocus() }
+                    keyboardController?.show()
+                    runCatching {
+                        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                        imm?.showSoftInput(dialogView, InputMethodManager.SHOW_IMPLICIT)
+                    }
+                }
+
                 Box(
-                    modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.34f)).clickable { showSearch = false; searchQuery = "" }.statusBarsPadding().padding(18.dp)
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.34f))
+                        .clickable {
+                            keyboardController?.hide()
+                            showSearch = false
+                            searchQuery = ""
+                        }
+                        .statusBarsPadding()
+                        .imePadding()
+                        .padding(18.dp)
                 ) {
                     LiquidGlassSurface(
                         modifier = Modifier.fillMaxWidth().clickable(enabled = false) {},
@@ -872,18 +913,41 @@ fun HomeScreenView(
                     ) {
                         Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             OutlinedTextField(
-                                value = searchQuery, onValueChange = { searchQuery = it },
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
                                 placeholder = { Text("Search apps...", color = Color.White.copy(0.65f)) },
                                 singleLine = true,
-                                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Color.White.copy(0.75f), unfocusedBorderColor = Color.White.copy(0.35f)),
-                                shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(
+                                    onSearch = {
+                                        filtered.firstOrNull()?.let { app ->
+                                            keyboardController?.hide()
+                                            showSearch = false
+                                            searchQuery = ""
+                                            launchPackage(context, app.pkg)
+                                        }
+                                    }
+                                ),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                    focusedBorderColor = Color.White.copy(0.75f),
+                                    unfocusedBorderColor = Color.White.copy(0.35f)
+                                ),
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(focusRequester)
                             )
                             LazyVerticalGrid(
-                                columns = GridCells.Fixed(4), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 360.dp)
+                                columns = GridCells.Fixed(4), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 320.dp)
                             ) {
                                 items(filtered, key = { it.pkg }) { app ->
                                     AppTileItem(app, iconSize.coerceAtMost(58.dp), true, lockState.useIphoneIcons, iosMediumFont) {
-                                        showSearch = false; searchQuery = ""; launchPackage(context, app.pkg)
+                                        keyboardController?.hide()
+                                        showSearch = false
+                                        searchQuery = ""
+                                        launchPackage(context, app.pkg)
                                     }
                                 }
                             }

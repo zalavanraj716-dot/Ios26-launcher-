@@ -152,6 +152,13 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
     var homeOverlayOrWidgetOpen by remember { mutableStateOf(false) }
     val todaySwipeState = remember { mutableFloatStateOf(0f) }
     var searchTrigger by remember { mutableIntStateOf(0) }
+    var lastUnlockMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(showLock) {
+        if (!showLock) {
+            lastUnlockMs = System.currentTimeMillis()
+            searchTrigger = 0
+        }
+    }
     var homePressTrigger by remember { mutableIntStateOf(0) }
     var lockUnlockProgress by remember { mutableFloatStateOf(0f) }
     var lockState by remember { mutableStateOf(LauncherPrefs.load(context)) }
@@ -503,9 +510,13 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
                                             if (abs(dx) > 24f && abs(dx) > abs(dy)) break
                                             if (isRightCcZone && dy > (12f / swipeSens).coerceIn(5f, 20f) && dy > abs(dx) * 1.12f) {
                                                 draggingCc = true
-                                            } else if (!isRightCcZone && dy > triggerPx && dy > abs(dx) * 1.25f) {
+                                            } else if (!isRightCcZone && dy > (triggerPx * 1.45f).coerceAtLeast(28.dp.toPx()) && dy > abs(dx) * 1.40f) {
                                                 change.consume()
-                                                if (startX <= size.width * 0.30f) showLock = true else searchTrigger++
+                                                if (startX <= size.width * 0.30f) {
+                                                    showLock = true
+                                                } else if (System.currentTimeMillis() - lastUnlockMs > 600L) {
+                                                    searchTrigger++
+                                                }
                                                 break
                                             }
                                         }
