@@ -380,7 +380,7 @@ fun RenderVectorWaterdropClock(
 
         val totalHeightDp = ((geom.contentHeightPx + padPx * 2.15f) / density).dp
         val cornerRadiusPx = (edgeSmooth * baseHeightPx * 0.055f).coerceIn(0f, 16f * density)
-        val pathEffect = remember((cornerRadiusPx * 4f).roundToInt()) {
+        val cornerEffect = remember((cornerRadiusPx * 4f).roundToInt()) {
             if (cornerRadiusPx >= 0.6f) CornerPathEffect(cornerRadiusPx) else null
         }
 
@@ -401,7 +401,7 @@ fun RenderVectorWaterdropClock(
                             style = Paint.Style.FILL
                             color = android.graphics.Color.argb((shAlpha * 255).toInt(), 0, 0, 0)
                             maskFilter = BlurMaskFilter(shBlur, BlurMaskFilter.Blur.NORMAL)
-                            this.pathEffect = pathEffect
+                            this.pathEffect = cornerEffect
                         }
                         nc.save()
                         nc.translate(1.8f * density * scaleMultiplier, (5.5f * dropDepth + 1.8f) * density * scaleMultiplier)
@@ -414,7 +414,7 @@ fun RenderVectorWaterdropClock(
                                 style = Paint.Style.FILL
                                 color = android.graphics.Color.argb((caAlpha * 255).toInt(), 255, 255, 255)
                                 maskFilter = BlurMaskFilter((13f * density * scaleMultiplier).coerceAtLeast(1f), BlurMaskFilter.Blur.NORMAL)
-                                this.pathEffect = pathEffect
+                                this.pathEffect = cornerEffect
                             }
                             nc.save()
                             nc.translate(3.0f * density * scaleMultiplier, (8.2f * dropDepth + 2.2f) * density * scaleMultiplier)
@@ -446,7 +446,7 @@ fun RenderVectorWaterdropClock(
                         val solidPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                             style = Paint.Style.FILL
                             color = android.graphics.Color.argb((op * 255).toInt().coerceIn(10, 255), tR, tG, tB)
-                            this.pathEffect = pathEffect
+                            this.pathEffect = cornerEffect
                         }
                         nc.drawPath(geom.path, solidPaint)
                     } else {
@@ -456,7 +456,7 @@ fun RenderVectorWaterdropClock(
                         val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                             style = Paint.Style.FILL
                             color = android.graphics.Color.WHITE
-                            this.pathEffect = pathEffect
+                            this.pathEffect = cornerEffect
                         }
                         nc.drawPath(geom.path, maskPaint)
 
@@ -549,7 +549,7 @@ fun RenderVectorWaterdropClock(
                             strokeWidth = effRimPx
                             strokeCap = Paint.Cap.ROUND
                             strokeJoin = Paint.Join.ROUND
-                            this.pathEffect = pathEffect
+                            this.pathEffect = cornerEffect
                             if (edgeSmooth > 0.15f) {
                                 maskFilter = BlurMaskFilter((edgeSmooth * 1.4f * density * scaleMultiplier).coerceAtLeast(0.5f), BlurMaskFilter.Blur.NORMAL)
                             }

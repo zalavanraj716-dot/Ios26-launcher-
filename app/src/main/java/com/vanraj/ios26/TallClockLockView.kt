@@ -381,13 +381,13 @@ fun TallClockLockView(
                             Text("Surface Drop Shadow: ${(lockState.clockDropDepth * 100).toInt()}%", color = Color(0xFFFFD60A), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             Slider(
                                 value = lockState.clockDropDepth,
-                                onValueChange = { onUpdateLockState(lockState.copy(clockDropDepth = it.coerceIn(0f, 1f)
+                                onValueChange = { onUpdateLockState(lockState.copy(clockDropDepth = it.coerceIn(0f, 1f))) },
+                                valueRange = 0f..1f
+                            )
                             Text("Clock Edge Smooth: ${(lockState.clockEdgeSmooth * 100).toInt()}%", color = Color(0xFF9BE7FF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             Slider(
                                 value = lockState.clockEdgeSmooth,
                                 onValueChange = { onUpdateLockState(lockState.copy(clockEdgeSmooth = it.coerceIn(0f, 1f))) },
-                                valueRange = 0f..1f
-                            ))) },
                                 valueRange = 0f..1f
                             )
 
