@@ -13,6 +13,11 @@ import androidx.compose.ui.graphics.ColorFilter
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.net.Uri
 import android.os.Build
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.graphics.asAndroidBitmap
+import android.app.WallpaperManager
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -315,7 +320,7 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
         }
     }
 
-    LaunchedEffect(rawLockBmp, lockState.clockBehindBlurDp.toInt(, (lockState.clockFrostedAmount * 20).toInt())) {
+    LaunchedEffect(rawLockBmp, lockState.clockBehindBlurDp.toInt(), (lockState.clockFrostedAmount * 20).toInt()) {
         val src = rawLockBmp
         if (src == null || lockState.clockBehindBlurDp <= 0.5f) {
             lockClockBlurredImage = null
@@ -417,8 +422,50 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
         }
     }
 
-    val backdropData = remember(homeWallImage, lockWallImage, widgetBlurredImage, ccTileBlurredImage, lockClockBlurredImage, rootW, rootH) {
-        BackdropBlurData(homeWallImage, lockWallImage, widgetBlurredImage, ccTileBlurredImage, lockClockBlurredImage, rootW, rootH)
+    val backdropData = remember(homeWallImage, lockWallImage, widgetBlurredImage, ccTileBlurredImage, lockClockBlurredImage, rootW, rootH, rawLockBmp) {
+        BackdropBlurData(homeWallImage, lockWallImage, widgetBlurredImage, ccTileBlurredImage, lockClockBlurredImage, rootW, rootH,
+            lockWallpaper = rawLockBmp?.asImageBitmap()
+        )
+    }
+
+
+    // Hide bottom system navigation bar on Lock Screen so swipe-up unlocks instead of opening One UI Recents
+    LaunchedEffect(showLock) {
+        val act = context as? Activity ?: return@LaunchedEffect
+        runCatching {
+            val ctrl = WindowCompat.getInsetsController(act.window, act.window.decorView)
+            ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (showLock) {
+                ctrl.hide(WindowInsetsCompat.Type.navigationBars())
+            } else {
+                ctrl.show(WindowInsetsCompat.Type.navigationBars())
+            }
+        }
+    }
+
+    // Sync custom Home & Lock wallpapers to Android system WallpaperManager so One UI wallpaper never flashes in Recents
+    LaunchedEffect(homeWallImage, rawLockBmp, lockState.homeWallpaperVersion, lockState.lockWallpaperVersion) {
+        withContext(Dispatchers.IO) {
+            homeWallImage?.let { hw ->
+                syncSystemWallpaperIfNeeded(
+                    context = context,
+                    bmp = hw.asAndroidBitmap(),
+                    version = lockState.homeWallpaperVersion,
+                    flag = WallpaperManager.FLAG_SYSTEM,
+                    prefKey = "synced_home_wall_v1"
+                )
+            }
+            val lockBmp = rawLockBmp ?: homeWallImage?.asAndroidBitmap()
+            if (lockBmp != null) {
+                syncSystemWallpaperIfNeeded(
+                    context = context,
+                    bmp = lockBmp,
+                    version = lockState.lockWallpaperVersion,
+                    flag = WallpaperManager.FLAG_LOCK,
+                    prefKey = "synced_lock_wall_v1"
+                )
+            }
+        }
     }
 
     CompositionLocalProvider(
@@ -751,5 +798,26 @@ private fun HomeWallpaperBackdropLayer(
                 alpha = ccProgressProvider().coerceIn(0f, 1f)
             }
         )
+    }
+}
+
+private fun syncSystemWallpaperIfNeeded(
+    context: Context,
+    bmp: android.graphics.Bitmap,
+    version: Int,
+    flag: Int,
+    prefKey: String
+) {
+    val prefs = context.getSharedPreferences("ios26_wall_sync", Context.MODE_PRIVATE)
+    val sig = "${version}_${bmp.width}x${bmp.height}"
+    if (prefs.getString(prefKey, null) == sig) return
+    runCatching {
+        val wm = WallpaperManager.getInstance(context.applicationContext)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            wm.setBitmap(bmp, null, true, flag)
+        } else if (flag == WallpaperManager.FLAG_SYSTEM) {
+            wm.setBitmap(bmp)
+        }
+        prefs.edit().putString(prefKey, sig).apply()
     }
 }
