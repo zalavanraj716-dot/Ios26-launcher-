@@ -423,8 +423,7 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
     }
 
     val backdropData = remember(homeWallImage, lockWallImage, widgetBlurredImage, ccTileBlurredImage, lockClockBlurredImage, rootW, rootH, rawLockBmp) {
-        BackdropBlurData(homeWallImage, lockWallImage, widgetBlurredImage, ccTileBlurredImage, lockClockBlurredImage, rootW, rootH,
-            lockWallpaper = rawLockBmp?.asImageBitmap()
+        BackdropBlurData(homeWallImage, lockWallImage, widgetBlurredImage, ccTileBlurredImage, lockClockBlurredImage, rootW, rootH
         )
     }
 
