@@ -41,7 +41,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 object ExtractedIosIconCache {
+    private val edgeColorCache = java.util.concurrent.ConcurrentHashMap<String, Color>()
     private var glassIcon: ImageBitmap? = null
+    fun getOrSampleEdgeColor(pkg: String, bmp: ImageBitmap): Color = edgeColorCache.getOrPut(pkg) { sampleEdgeFillColor(bmp) }
     private var glassChecked = false
 
     fun loadGlassAppIcon(context: Context): ImageBitmap? {
@@ -208,7 +210,7 @@ fun IosAppIconView(
         // WhatsApp-grade vivid pop + pure luminous iPhone white for all downloaded apps
         val iconBright = LocalIconBrightness.current
         val iconFilter = rememberIphoneIconVividFilter(iconBright)
-        val bgFill = remember(app.pkg, app.icon) { sampleEdgeFillColor(app.icon) }
+        val bgFill = remember(app.pkg) { ExtractedIosIconCache.getOrSampleEdgeColor(app.pkg, app.icon) }
         val isWhiteBg = bgFill == Color.White
         val rimBrush = remember(isWhiteBg) {
             Brush.verticalGradient(

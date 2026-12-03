@@ -560,7 +560,7 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
                                             if (abs(dx) > 24f && abs(dx) > abs(dy)) break
                                             if (isRightCcZone && dy > (12f / swipeSens).coerceIn(5f, 20f) && dy > abs(dx) * 1.12f) {
                                                 draggingCc = true
-                                            } else if (!isRightCcZone && dy > (triggerPx * 1.45f).coerceAtLeast(28.dp.toPx()) && dy > abs(dx) * 1.40f) {
+                                            } else if (!isRightCcZone && dy > (triggerPx * 2.1f).coerceAtLeast(52.dp.toPx()) && dy > abs(dx) * 2.55f) {
                                                 change.consume()
                                                 if (startX <= size.width * 0.30f) {
                                                     showLock = true

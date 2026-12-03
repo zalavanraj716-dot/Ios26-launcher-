@@ -162,72 +162,88 @@ private const val CLOCK_WATERDROP_AGSL = """
 uniform shader content;
 uniform float liquid;
 uniform float frost;
+uniform float edgeSmooth;
 uniform float scaleMul;
 
 half4 main(float2 p) {
     half4 c0 = content.eval(p);
     float a0 = float(c0.a);
-    if (a0 < 0.015) return half4(0.0);
-
     float s = max(scaleMul, 0.35);
-    float r1 = 3.2 * s;
-    float r2 = 8.0 * s;
-    float r3 = 14.5 * s;
 
-    float gx1 = float(content.eval(p + float2(r1, 0.0)).a) - float(content.eval(p - float2(r1, 0.0)).a);
-    float gy1 = float(content.eval(p + float2(0.0, r1)).a) - float(content.eval(p - float2(0.0, r1)).a);
-    float gx2 = float(content.eval(p + float2(r2, 0.0)).a) - float(content.eval(p - float2(r2, 0.0)).a);
-    float gy2 = float(content.eval(p + float2(0.0, r2)).a) - float(content.eval(p - float2(0.0, r2)).a);
-    float gx3 = float(content.eval(p + float2(r3, 0.0)).a) - float(content.eval(p - float2(r3, 0.0)).a);
-    float gy3 = float(content.eval(p + float2(0.0, r3)).a) - float(content.eval(p - float2(0.0, r3)).a);
+    // 8-tap isotropic ring smooths curved digit edges and eliminates pixel stair-steps
+    float rS = mix(1.1, 3.2, edgeSmooth) * s;
+    float dS = rS * 0.7071;
+    float aSum = a0 * 2.0
+        + float(content.eval(p + float2(rS, 0.0)).a) + float(content.eval(p - float2(rS, 0.0)).a)
+        + float(content.eval(p + float2(0.0, rS)).a) + float(content.eval(p - float2(0.0, rS)).a)
+        + float(content.eval(p + float2(dS, dS)).a) + float(content.eval(p - float2(dS, dS)).a)
+        + float(content.eval(p + float2(dS, -dS)).a) + float(content.eval(p - float2(dS, -dS)).a);
+    float aSmooth = aSum * 0.1;
 
-    // Multi-scale inward gradient forms a real convex 3D waterdrop meniscus along every digit stroke
-    float2 grad = float2(gx1 * 0.48 + gx2 * 0.34 + gx3 * 0.18, gy1 * 0.48 + gy2 * 0.34 + gy3 * 0.18);
+    float outA = mix(a0, smoothstep(0.06, mix(0.28, 0.62, edgeSmooth), aSmooth), edgeSmooth * 0.85);
+    if (outA < 0.008) return half4(0.0);
+
+    float r1 = mix(2.6, 4.4, edgeSmooth) * s;
+    float r2 = mix(6.8, 10.5, edgeSmooth) * s;
+    float d1 = r1 * 0.7071;
+    float d2 = r2 * 0.7071;
+
+    float gx1 = (float(content.eval(p + float2(r1, 0.0)).a) - float(content.eval(p - float2(r1, 0.0)).a))
+              + 0.7071 * (float(content.eval(p + float2(d1, d1)).a) - float(content.eval(p - float2(d1, d1)).a)
+                        + float(content.eval(p + float2(d1, -d1)).a) - float(content.eval(p - float2(d1, -d1)).a));
+    float gy1 = (float(content.eval(p + float2(0.0, r1)).a) - float(content.eval(p - float2(0.0, r1)).a))
+              + 0.7071 * (float(content.eval(p + float2(d1, d1)).a) - float(content.eval(p - float2(d1, d1)).a)
+                        - float(content.eval(p + float2(d1, -d1)).a) + float(content.eval(p - float2(d1, -d1)).a));
+
+    float gx2 = (float(content.eval(p + float2(r2, 0.0)).a) - float(content.eval(p - float2(r2, 0.0)).a))
+              + 0.7071 * (float(content.eval(p + float2(d2, d2)).a) - float(content.eval(p - float2(d2, d2)).a)
+                        + float(content.eval(p + float2(d2, -d2)).a) - float(content.eval(p - float2(d2, -d2)).a));
+    float gy2 = (float(content.eval(p + float2(0.0, r2)).a) - float(content.eval(p - float2(0.0, r2)).a))
+              + 0.7071 * (float(content.eval(p + float2(d2, d2)).a) - float(content.eval(p - float2(d2, d2)).a)
+                        - float(content.eval(p + float2(d2, -d2)).a) + float(content.eval(p - float2(d2, -d2)).a));
+
+    float2 grad = float2(gx1 * 0.28 + gx2 * 0.18, gy1 * 0.28 + gy2 * 0.18);
     float edgeMag = clamp(length(grad), 0.0001, 1.0);
 
-    float3 baseRgb = float3(c0.rgb) / max(a0, 0.001);
+    float3 baseRgb = a0 > 0.02 ? (float3(c0.rgb) / max(a0, 0.02)) : float3(0.96, 0.98, 1.0);
 
-    // Convex liquid lens refraction (pulls underlying wallpaper outward like a real water bead)
-    float dispAmt = liquid * (1.0 - frost * 0.42) * 14.5 * s;
+    float dispAmt = liquid * (1.0 - frost * 0.42) * 14.0 * s;
     half4 cRef = content.eval(p + grad * dispAmt);
     float aRef = float(cRef.a);
     float3 refRgb = aRef > 0.15 ? (float3(cRef.rgb) / max(aRef, 0.001)) : baseRgb;
     float3 col = mix(baseRgb, refRgb, smoothstep(0.15, 0.90, aRef) * clamp(liquid * 1.15, 0.0, 1.0));
 
-    // Subtle prism chromatic dispersion at grazing waterdrop rim
-    if (liquid > 0.15 && edgeMag > 0.12) {
-        half4 cR = content.eval(p + grad * (dispAmt * 1.24));
-        half4 cB = content.eval(p + grad * (dispAmt * 0.70));
+    if (liquid > 0.16 && edgeMag > 0.12) {
+        half4 cR = content.eval(p + grad * (dispAmt * 1.22));
+        half4 cB = content.eval(p + grad * (dispAmt * 0.72));
         float aR = float(cR.a);
         float aB = float(cB.a);
         float rCh = aR > 0.25 ? (float(cR.r) / max(aR, 0.001)) : col.r;
         float bCh = aB > 0.25 ? (float(cB.b) / max(aB, 0.001)) : col.b;
-        float dispMix = edgeMag * liquid * (1.0 - frost * 0.65) * 0.50;
+        float dispMix = edgeMag * liquid * (1.0 - frost * 0.65) * 0.46;
         col.r = mix(col.r, rCh, dispMix);
         col.b = mix(col.b, bCh, dispMix);
     }
 
-    // 3D waterdrop dome normal + top-left wet specular + lower internal caustic light trap
-    float3 N = normalize(float3(-grad.x * 1.48, -grad.y * 1.48, 1.0));
+    float3 N = normalize(float3(-grad.x * 1.45, -grad.y * 1.45, 1.0));
     float3 lightDir = normalize(float3(-0.46, -0.78, 0.42));
     float3 bounceDir = normalize(float3(0.34, 0.82, 0.46));
 
-    float shininess = mix(18.0, 4.5, frost);
-    float spec = pow(max(dot(N, lightDir), 0.0001), shininess) * (0.24 + 0.76 * liquid) * (1.0 - frost * 0.36);
-    float domeSheen = pow(max(dot(N, lightDir), 0.0001), 2.5) * (0.12 + 0.18 * liquid);
-    float caustic = pow(max(dot(N, bounceDir), 0.0001), 4.2) * (0.16 + 0.48 * liquid) * (1.0 - frost * 0.45);
+    float shininess = mix(18.0, 4.8, max(frost, edgeSmooth * 0.45));
+    float spec = pow(max(dot(N, lightDir), 0.0001), shininess) * (0.24 + 0.74 * liquid) * (1.0 - frost * 0.34);
+    float domeSheen = pow(max(dot(N, lightDir), 0.0001), 2.6) * (0.12 + 0.18 * liquid);
+    float caustic = pow(max(dot(N, bounceDir), 0.0001), 4.2) * (0.16 + 0.46 * liquid) * (1.0 - frost * 0.45);
 
-    float darkBand = smoothstep(0.16, 0.54, edgeMag) * (1.0 - smoothstep(0.68, 0.96, edgeMag));
-    float rimGlow = pow(edgeMag, 1.80) * (0.32 + 0.62 * liquid);
+    float darkBand = smoothstep(0.16, 0.56, edgeMag) * (1.0 - smoothstep(0.68, 0.96, edgeMag));
+    float rimPow = mix(1.95, 1.35, edgeSmooth);
+    float rimGlow = pow(edgeMag, rimPow) * (0.30 + 0.58 * liquid);
 
-    // Adjustable frosted ice veil (0% = crystal liquid drop, 100% = frosted mist drop)
-    col = mix(col, float3(0.95, 0.97, 1.0), frost * 0.36);
-
-    col *= (1.0 - darkBand * 0.26 * liquid * (1.0 - frost * 0.55));
-    col += float3(1.0) * (spec * 0.94 + domeSheen + caustic * 0.68 + rimGlow * 0.60);
+    col = mix(col, float3(0.96, 0.98, 1.0), frost * 0.36);
+    col *= (1.0 - darkBand * 0.24 * liquid * (1.0 - frost * 0.55));
+    col += float3(1.0) * (spec * 0.92 + domeSheen + caustic * 0.64 + rimGlow * 0.56);
     col = clamp(col, 0.0, 1.0);
 
-    return half4(half3(col * a0), half(a0));
+    return half4(half3(col * outA), half(outA));
 }
 """
 
@@ -235,17 +251,20 @@ half4 main(float2 p) {
 fun rememberClockWaterdropRenderEffect(
     liquidAmount: Float,
     frostedAmount: Float,
+    edgeSmooth: Float = 0.55f,
     scaleMultiplier: Float = 1f
 ): androidx.compose.ui.graphics.RenderEffect? {
     val liq = liquidAmount.coerceIn(0f, 1f)
     val fr = frostedAmount.coerceIn(0f, 1f)
+    val sm = edgeSmooth.coerceIn(0f, 1f)
     val sc = scaleMultiplier.coerceIn(0.35f, 1.5f)
-    return remember((liq * 40).roundToInt(), (fr * 40).roundToInt(), (sc * 20).roundToInt()) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (liq > 0.02f || fr > 0.02f)) {
+    return remember((liq * 40).roundToInt(), (fr * 40).roundToInt(), (sm * 40).roundToInt(), (sc * 20).roundToInt()) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (liq > 0.02f || fr > 0.02f || sm > 0.02f)) {
             runCatching {
                 val shader = RuntimeShader(CLOCK_WATERDROP_AGSL)
                 shader.setFloatUniform("liquid", liq)
                 shader.setFloatUniform("frost", fr)
+                shader.setFloatUniform("edgeSmooth", sm)
                 shader.setFloatUniform("scaleMul", sc)
                 RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
             }.getOrNull()

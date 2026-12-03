@@ -163,8 +163,17 @@ fun HomeScreenView(
     val folderBoundsMap = remember { mutableStateMapOf<String, Rect>() }
 
     var batteryPct by remember { mutableIntStateOf(readBatteryLevel(context)) }
-    val timeStr = remember { SimpleDateFormat("h:mm", Locale.getDefault()).format(Date()) }
-    val dateStr = remember { SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date()) }
+    var timeStr by remember { mutableStateOf(SimpleDateFormat("h:mm", Locale.getDefault()).format(Date())) }
+    var dateStr by remember { mutableStateOf(SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date())) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = Date()
+            timeStr = SimpleDateFormat("h:mm", Locale.getDefault()).format(now)
+            dateStr = SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(now)
+            val msToNextMin = 60_000L - (System.currentTimeMillis() % 60_000L)
+            delay(msToNextMin.coerceAtLeast(1000L))
+        }
+    }
 
     var lastHandledSearchTrigger by remember { mutableIntStateOf(searchTrigger) }
     LaunchedEffect(searchTrigger) {
@@ -456,7 +465,7 @@ fun HomeScreenView(
             val crispFling = PagerDefaults.flingBehavior(
                 state = pagerState,
                 pagerSnapDistance = PagerSnapDistance.atMost(1),
-                snapPositionalThreshold = (0.20f / swipeSens).coerceIn(0.08f, 0.22f),
+                snapPositionalThreshold = (0.14f / swipeSens).coerceIn(0.06f, 0.16f),
                 snapAnimationSpec = spring(
                     dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = (1150f * swipeSens).coerceIn(950f, 1650f)
@@ -501,6 +510,7 @@ fun HomeScreenView(
                             val pageApps = homePages[homePageIdx]
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(gridCols),
+                                userScrollEnabled = false,
                                 contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
                                 verticalArrangement = Arrangement.spacedBy(rowSpacing),
                                 horizontalArrangement = Arrangement.spacedBy(colSpacing),

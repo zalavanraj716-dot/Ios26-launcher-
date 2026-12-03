@@ -401,6 +401,9 @@ fun LauncherSettingsScreen(
                             Text("Clock Waterdrop Frosted: " + (lockState.clockFrostedAmount * 100).toInt().toString() + "%", color = Color(0xFFE5F4FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Slider(lockState.clockFrostedAmount, { previewMode = "lock"; onUpdateLockState(lockState.copy(clockGlassMode = true, clockGlassStyle = if (lockState.clockGlassStyle == "solid") "liquid" else lockState.clockGlassStyle, clockFrostedAmount = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
 
+                                                        Text("Clock Edge Smoothness (Dhare Smooth): " + (lockState.clockEdgeSmooth * 100).toInt().toString() + "%", color = Color(0xFF9BE7FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Slider(lockState.clockEdgeSmooth, { previewMode = "lock"; onUpdateLockState(lockState.copy(clockEdgeSmooth = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
+
                             Text("Clock Surface Shadow (Drop Depth): " + (lockState.clockDropDepth * 100).toInt().toString() + "%", color = Color(0xFFFFD60A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Slider(lockState.clockDropDepth, { previewMode = "lock"; onUpdateLockState(lockState.copy(clockDropDepth = it.coerceIn(0f, 1f))) }, valueRange = 0f..1f)
 

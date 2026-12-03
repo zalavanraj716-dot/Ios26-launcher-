@@ -95,255 +95,12 @@ fun GlassDigitalClockText(
     scaleMultiplier: Float = 1f,
     blurredBackdrop: ImageBitmap? = null
 ) {
-    val backdrop = LocalBackdropBlur.current
-    val sharpWall = backdrop.lockWallpaper ?: backdrop.wallpaper
-    val effectiveBlurred = blurredBackdrop ?: backdrop.lockBlurred
-    val wallFilter = rememberVividBrightnessFilter(LocalWallpaperBrightness.current, 1.12f)
-    var clockRootPos by remember { mutableStateOf(Offset.Zero) }
-
-    val thick = lockState.clockThickness.coerceIn(0f, 1f)
-    val clockFont = rememberIosClockFontByStyle(lockState.clockFontIndex, thick)
-    val dynamicWeight = FontWeight((200 + (thick * 700f).toInt()).coerceIn(200, 900))
-    val baseSizeSp = lockState.clockSizeSp.coerceIn(64f, 185f) * scaleMultiplier
-    val fontSizeSp = baseSizeSp.sp
-    val lineHeightSp = (baseSizeSp * 0.94f).sp
-
-    val borderStrokePx = (lockState.clockBorderWidth.coerceIn(0f, 4.5f) * 1.15f * scaleMultiplier)
-    val glow = lockState.clockBorderGlow.coerceIn(0f, 1f)
-    val extraBoldPx = ((thick - 0.60f).coerceAtLeast(0f) * 11f * scaleMultiplier)
-
-    val tint = if (lockState.clockColorArgb == 0x00FFFFFFL) Color.White else Color(lockState.clockColorArgb)
-    val op = lockState.clockOpacity.coerceIn(0.08f, 1f)
-    val isSolid = !lockState.clockGlassMode || lockState.clockGlassStyle == "solid"
-    val liquidAmt = lockState.clockLiquidAmount.coerceIn(0f, 1f)
-    val frostAmt = lockState.clockFrostedAmount.coerceIn(0f, 1f)
-    val dropDepth = lockState.clockDropDepth.coerceIn(0f, 1f)
-
-    val rawSx = lockState.clockScaleX.coerceIn(0.45f, 1.80f)
-    val sy = lockState.clockScaleY.coerceIn(0.50f, 2.50f)
-
-    val waterdropEffect = if (!isSolid) {
-        rememberClockWaterdropRenderEffect(liquidAmt, frostAmt, scaleMultiplier)
-    } else null
-
-    BoxWithConstraints(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        val availWidthDp = maxWidth.value.coerceAtLeast(220f)
-        val charCount = timeText.length.coerceAtLeast(4)
-        val estWidthDp = baseSizeSp * 0.56f * charCount
-        val maxSafeSx = (availWidthDp / estWidthDp.coerceAtLeast(1f)).coerceIn(0.45f, 1.80f)
-        val sx = rawSx.coerceAtMost(maxSafeSx)
-
-        val stretchMod = Modifier
-            .graphicsLayer {
-                transformOrigin = TransformOrigin(0.5f, 0f)
-                scaleX = sx
-                scaleY = sy
-            }
-            .onGloballyPositioned { clockRootPos = it.positionInRoot() }
-
-        Box(contentAlignment = Alignment.TopCenter, modifier = stretchMod) {
-            // LAYER 1: On-Wallpaper Surface Contact Shadow + Refracted Caustic Light Pool (resting on wallpaper!)
-            if (!isSolid && dropDepth > 0.02f) {
-                val shadowAlpha = (0.36f * dropDepth * op).coerceIn(0f, 0.55f)
-                val causticAlpha = (0.34f * liquidAmt * dropDepth * (1f - frostAmt * 0.55f) * op).coerceIn(0f, 0.48f)
-
-                // Soft grounding shadow cast directly onto the wallpaper below the waterdrop
-                Text(
-                    text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
-                    fontSize = fontSizeSp, lineHeight = lineHeightSp,
-                    maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                    style = TextStyle(
-                        color = Color.Transparent,
-                        shadow = Shadow(
-                            color = Color.Black.copy(alpha = shadowAlpha),
-                            offset = Offset(1.8f * scaleMultiplier, (6.5f * dropDepth + 2f) * scaleMultiplier),
-                            blurRadius = (13f * dropDepth + 4f) * scaleMultiplier
-                        )
-                    )
-                )
-                // Focused bright caustic light refracted onto the wallpaper under the drop
-                if (causticAlpha > 0.03f) {
-                    Text(
-                        text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
-                        fontSize = fontSizeSp, lineHeight = lineHeightSp,
-                        maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                        style = TextStyle(
-                            color = Color.Transparent,
-                            shadow = Shadow(
-                                color = Color.White.copy(alpha = causticAlpha),
-                                offset = Offset(3.2f * scaleMultiplier, (9.5f * dropDepth + 2.5f) * scaleMultiplier),
-                                blurRadius = 15f * scaleMultiplier
-                            )
-                        )
-                    )
-                }
-            }
-
-            // LAYER 2: 3D Liquid Waterdrop + Adjustable Frosted Wallpaper Interior
-            if (isSolid) {
-                if (extraBoldPx > 0.4f) {
-                    Text(
-                        text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
-                        fontSize = fontSizeSp, lineHeight = lineHeightSp,
-                        maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                        style = TextStyle(color = tint.copy(alpha = op), drawStyle = Stroke(width = extraBoldPx, join = StrokeJoin.Round))
-                    )
-                }
-                Text(
-                    text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
-                    fontSize = fontSizeSp, lineHeight = lineHeightSp,
-                    maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                    style = TextStyle(color = tint.copy(alpha = op), shadow = Shadow(Color.Black.copy(alpha = 0.20f), Offset(0f, 3f * scaleMultiplier), 8f * scaleMultiplier))
-                )
-            } else {
-                val fillBrush = when (lockState.clockGlassStyle) {
-                    "prism" -> Brush.linearGradient(
-                        listOf(
-                            Color.White.copy(alpha = (0.36f + 0.30f * frostAmt) * op),
-                            Color(0xFF9BE7FF).copy(alpha = (0.28f + 0.22f * liquidAmt) * op),
-                            Color(0xFFFFC1E3).copy(alpha = (0.28f + 0.22f * liquidAmt) * op),
-                            Color(0xFFFFF1A8).copy(alpha = (0.34f + 0.24f * frostAmt) * op)
-                        )
-                    )
-                    "crystal" -> Brush.verticalGradient(
-                        listOf(
-                            tint.copy(alpha = (0.16f + 0.24f * frostAmt) * op),
-                            tint.copy(alpha = (0.04f + 0.18f * frostAmt) * op),
-                            tint.copy(alpha = (0.24f + 0.22f * frostAmt) * op)
-                        )
-                    )
-                    else -> Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = (0.24f + 0.38f * frostAmt) * op),
-                            tint.copy(alpha = (0.08f + 0.26f * frostAmt) * op),
-                            tint.copy(alpha = (0.12f + 0.24f * frostAmt) * op),
-                            Color.White.copy(alpha = (0.32f + 0.34f * frostAmt) * op)
-                        )
-                    )
-                }
-
-                // Waterdrop Shader Container: refracts wallpaper & frosted mist strictly inside digit strokes
-                Box(
-                    contentAlignment = Alignment.TopCenter,
-                    modifier = Modifier.graphicsLayer {
-                        if (waterdropEffect != null) {
-                            renderEffect = waterdropEffect
-                        }
-                    }
-                ) {
-                    val hasBackdropImg = (sharpWall != null || effectiveBlurred != null) && scaleMultiplier >= 0.90f
-                    if (hasBackdropImg) {
-                        Box(
-                            modifier = Modifier
-                                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                                .drawWithContent {
-                                    drawContent()
-                                    val rootW = backdrop.rootWidthPx.coerceAtLeast(1f)
-                                    val rootH = backdrop.rootHeightPx.coerceAtLeast(1f)
-
-                                    fun drawAlignedWallpaper(img: ImageBitmap, imgAlpha: Float, bm: BlendMode) {
-                                        val bw = img.width.toFloat().coerceAtLeast(1f)
-                                        val bh = img.height.toFloat().coerceAtLeast(1f)
-                                        val cropScale = maxOf(rootW / bw, rootH / bh)
-                                        val drawW = bw * cropScale
-                                        val drawH = bh * cropScale
-                                        val rootDrawLeft = (rootW - drawW) / 2f
-                                        val rootDrawTop = (rootH - drawH) / 2f
-                                        val localLeft = ((rootDrawLeft - clockRootPos.x) / sx).roundToInt()
-                                        val localTop = ((rootDrawTop - clockRootPos.y) / sy).roundToInt()
-                                        val localW = (drawW / sx).roundToInt().coerceAtLeast(1)
-                                        val localH = (drawH / sy).roundToInt().coerceAtLeast(1)
-                                        drawImage(
-                                            image = img,
-                                            dstOffset = IntOffset(localLeft, localTop),
-                                            dstSize = IntSize(localW, localH),
-                                            alpha = imgAlpha.coerceIn(0f, 1f),
-                                            colorFilter = wallFilter,
-                                            blendMode = bm
-                                        )
-                                    }
-
-                                    // 1. Base crystal-clear wallpaper inside the waterdrop digits
-                                    val baseImg = sharpWall ?: effectiveBlurred!!
-                                    drawAlignedWallpaper(baseImg, 1f, BlendMode.SrcIn)
-
-                                    // 2. Smoothly blend frosted blurred wallpaper on top based on Frosted slider (0%..100%)
-                                    if (effectiveBlurred != null && sharpWall != null && frostAmt > 0.01f) {
-                                        drawAlignedWallpaper(effectiveBlurred, frostAmt, BlendMode.SrcAtop)
-                                    }
-
-                                    // 3. Subtle tint / frost mist inside the drop silhouette
-                                    val tintAlpha = (0.06f + frostAmt * 0.28f) * op
-                                    drawRect(
-                                        brush = fillBrush,
-                                        alpha = tintAlpha.coerceIn(0f, 0.78f),
-                                        blendMode = BlendMode.SrcAtop
-                                    )
-                                }
-                        ) {
-                            if (extraBoldPx > 0.4f) {
-                                Text(
-                                    text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
-                                    fontSize = fontSizeSp, lineHeight = lineHeightSp,
-                                    maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                                    style = TextStyle(color = Color.White, drawStyle = Stroke(width = extraBoldPx, join = StrokeJoin.Round))
-                                )
-                            }
-                            Text(
-                                text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
-                                fontSize = fontSizeSp, lineHeight = lineHeightSp,
-                                maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                                style = TextStyle(color = Color.White)
-                            )
-                        }
-                    } else {
-                        // Mini-preview / no-wallpaper fallback still gets full 3D AGSL waterdrop dome!
-                        if (extraBoldPx > 0.4f) {
-                            Text(
-                                text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
-                                fontSize = fontSizeSp, lineHeight = lineHeightSp,
-                                maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                                style = TextStyle(brush = fillBrush, drawStyle = Stroke(width = extraBoldPx, join = StrokeJoin.Round))
-                            )
-                        }
-                        Text(
-                            text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
-                            fontSize = fontSizeSp, lineHeight = lineHeightSp,
-                            maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                            style = TextStyle(brush = fillBrush)
-                        )
-                    }
-                }
-            }
-
-            // LAYER 3: Crisp Wet Meniscus Specular Rim Border
-            val effectiveRimStroke = if (!isSolid) {
-                maxOf(borderStrokePx, (0.85f + 1.55f * liquidAmt) * scaleMultiplier)
-            } else borderStrokePx
-
-            if (effectiveRimStroke > 0.1f) {
-                val rimAlpha = (0.34f + 0.56f * maxOf(glow, liquidAmt)).coerceIn(0f, 0.98f)
-                Text(
-                    text = timeText, fontFamily = clockFont, fontWeight = dynamicWeight,
-                    fontSize = fontSizeSp, lineHeight = lineHeightSp,
-                    maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-                    style = TextStyle(
-                        brush = Brush.linearGradient(
-                            listOf(
-                                Color.White.copy(alpha = rimAlpha),
-                                tint.copy(alpha = (rimAlpha * 0.28f).coerceIn(0f, 0.55f)),
-                                Color.White.copy(alpha = (rimAlpha * 0.92f).coerceIn(0f, 1f))
-                            )
-                        ),
-                        drawStyle = Stroke(width = effectiveRimStroke, join = StrokeJoin.Round)
-                    )
-                )
-            }
-        }
-    }
+    RenderVectorWaterdropClock(
+        timeText = timeText,
+        lockState = lockState,
+        scaleMultiplier = scaleMultiplier,
+        blurredBackdrop = blurredBackdrop
+    )
 }
 
 @Composable
@@ -565,19 +322,31 @@ fun TallClockLockView(
                                     Text("Font, Blur & Border", color = Color.White, fontSize = 15.sp, fontFamily = iosTextFont, fontWeight = FontWeight.Bold)
                                     Text("X", color = Color.White.copy(0.85f), fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { showFontSheet = false }.padding(4.dp))
                                 }
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    listOf(0, 1, 2, 3).forEach { fIdx ->
-                                        val previewFont = rememberIosClockFontByStyle(fIdx, lockState.clockThickness)
-                                        val selected = lockState.clockFontIndex == fIdx
-                                        Box(
-                                            modifier = Modifier.weight(1f).height(50.dp).clip(RoundedCornerShape(16.dp))
-                                                .background(if (selected) Color.White.copy(0.24f) else Color.White.copy(0.08f))
-                                                .border(if (selected) 2.dp else 1.dp, if (selected) Color.White else Color.White.copy(0.30f), RoundedCornerShape(16.dp))
-                                                .clickable { onUpdateLockState(lockState.copy(clockFontIndex = fIdx)) },
-                                            contentAlignment = Alignment.Center
-                                        ) { Text("12", color = Color.White, fontSize = 24.sp, fontFamily = previewFont, fontWeight = FontWeight.Bold) }
+                                Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        CLOCK_FONT_NAMES.forEachIndexed { fIdx, fLabel ->
+                                            val sel = lockState.clockFontIndex == fIdx
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(if (sel) Color(0xFF0A84FF) else Color.White.copy(alpha = 0.14f))
+                                                    .clickable { onUpdateLockState(lockState.copy(clockFontIndex = fIdx)) }
+                                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = fLabel,
+                                                    color = Color.White,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium
+                                                )
+                                            }
+                                        }
                                     }
-                                }
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     Text("Watch Text Glass Blur: ${lockState.clockBehindBlurDp.toInt()}dp", color = Color(0xFFFFD60A), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     Slider(lockState.clockBehindBlurDp, { onUpdateLockState(lockState.copy(clockBehindBlurDp = it.coerceIn(0f, 60f))) }, valueRange = 0f..60f)
@@ -612,7 +381,13 @@ fun TallClockLockView(
                             Text("Surface Drop Shadow: ${(lockState.clockDropDepth * 100).toInt()}%", color = Color(0xFFFFD60A), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             Slider(
                                 value = lockState.clockDropDepth,
-                                onValueChange = { onUpdateLockState(lockState.copy(clockDropDepth = it.coerceIn(0f, 1f))) },
+                                onValueChange = { onUpdateLockState(lockState.copy(clockDropDepth = it.coerceIn(0f, 1f)
+                            Text("Clock Edge Smooth: ${(lockState.clockEdgeSmooth * 100).toInt()}%", color = Color(0xFF9BE7FF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Slider(
+                                value = lockState.clockEdgeSmooth,
+                                onValueChange = { onUpdateLockState(lockState.copy(clockEdgeSmooth = it.coerceIn(0f, 1f))) },
+                                valueRange = 0f..1f
+                            ))) },
                                 valueRange = 0f..1f
                             )
 

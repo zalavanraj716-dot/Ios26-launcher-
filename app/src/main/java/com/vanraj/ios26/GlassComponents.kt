@@ -132,7 +132,8 @@ data class LockCustomState(
     val iconBrightness: Float = 1.14f,
     val clockLiquidAmount: Float = 0.78f,
     val clockFrostedAmount: Float = 0.30f,
-    val clockDropDepth: Float = 0.78f
+    val clockDropDepth: Float = 0.78f,
+    val clockEdgeSmooth: Float = 0.55f
 )
 
 object LauncherPrefs {
@@ -203,7 +204,8 @@ object LauncherPrefs {
             iconBrightness = p.getFloat("iconBrightness", 1.14f).coerceIn(0.85f, 1.40f),
             clockLiquidAmount = p.getFloat("clockLiquidAmount", 0.78f).coerceIn(0f, 1f),
             clockFrostedAmount = p.getFloat("clockFrostedAmount", 0.30f).coerceIn(0f, 1f),
-            clockDropDepth = p.getFloat("clockDropDepth", 0.78f).coerceIn(0f, 1f)
+            clockDropDepth = p.getFloat("clockDropDepth", 0.78f).coerceIn(0f, 1f),
+            clockEdgeSmooth = p.getFloat("clockEdgeSmooth", 0.55f).coerceIn(0f, 1f)
         )
     }
 
@@ -272,6 +274,7 @@ object LauncherPrefs {
             .putFloat("clockLiquidAmount", s.clockLiquidAmount.coerceIn(0f, 1f))
             .putFloat("clockFrostedAmount", s.clockFrostedAmount.coerceIn(0f, 1f))
             .putFloat("clockDropDepth", s.clockDropDepth.coerceIn(0f, 1f))
+            .putFloat("clockEdgeSmooth", s.clockEdgeSmooth.coerceIn(0f, 1f))
             .putBoolean("iosBrightResetV1", true)
             .apply()
     }
