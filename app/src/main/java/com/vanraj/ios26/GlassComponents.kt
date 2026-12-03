@@ -601,6 +601,19 @@ fun LiquidGlassSurface(
     onLongClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val _uiLiq = LocalUiLiquidAmount.current
+    val _uiFrost = LocalUiFrostedAmount.current
+    val _uiShadow = LocalUiGlassShadow.current
+    val _effModifier = if (_uiShadow > 0.04f) modifier.shadow(elevation = (9f * _uiShadow).dp, shape = RoundedCornerShape(cornerRadius), clip = false, ambientColor = Color.Black.copy(alpha = 0.18f * _uiShadow), spotColor = Color.Black.copy(alpha = 0.26f * _uiShadow)) else modifier
+    val _effGlassAlpha = (glassAlpha * (0.36f + _uiFrost * 1.32f)).coerceIn(0.03f, 0.74f)
+    val _effBorderAlpha = (borderAlpha * (0.40f + _uiLiq * 0.96f)).coerceIn(0.08f, 0.98f)
+    LiquidGlassSurfaceCore(modifier = _effModifier, cornerRadius = cornerRadius, glassAlpha = _effGlassAlpha, blurRadius = blurRadius, borderAlpha = _effBorderAlpha, activeWhite = activeWhite, tintColor = tintColor, onClick = onClick)
+}
+
+@Composable
+private fun LiquidGlassSurfaceCore(modifier: Modifier, cornerRadius: Dp, glassAlpha: Float, blurRadius: Float, borderAlpha: Float, activeWhite: Boolean, tintColor: Color, onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit) {
     val waterdrop = LocalWaterdropIntensity.current
     val refraction = LocalWaterdropRefraction.current
     val strength = LocalWaterdropStrength.current

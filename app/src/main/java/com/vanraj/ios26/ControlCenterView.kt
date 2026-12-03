@@ -170,7 +170,7 @@ fun ControlCenterView(
                         LiquidGlassSurface(modifier = Modifier.size(38.dp), cornerRadius = 19.dp, glassAlpha = 0.26f, borderAlpha = 0.72f, onClick = { onDismiss(); onOpenSettings() }) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Tune, "Customize", tint = Color.White, modifier = Modifier.size(19.dp)) }
                         }
-                        LiquidGlassSurface(modifier = Modifier.size(38.dp), cornerRadius = 19.dp, glassAlpha = 0.26f, borderAlpha = 0.72f, onClick = { onDismiss(); LockScreenBus.showLock() }) {
+                        LiquidGlassSurface(modifier = Modifier.size(38.dp), cornerRadius = 19.dp, glassAlpha = 0.26f, borderAlpha = 0.72f, onClick = { onDismiss(); Unit }) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.PowerSettingsNew, "Lock", tint = Color.White, modifier = Modifier.size(19.dp)) }
                         }
                     }
@@ -222,7 +222,7 @@ fun ControlCenterView(
                                 onToggleTorch = { torchOn = toggleCcTorch(context, !torchOn) },
                                 onToggleAutoBright = { autoBrightnessOn = SystemToggleController.toggleAutoBrightness(context) },
                                 onOpenGlassSettings = { onDismiss(); onOpenSettings() },
-                                onOpenLock = { onDismiss(); LockScreenBus.showLock() },
+                                onOpenLock = { onDismiss(); Unit },
                                 onDismissCc = { onDismiss() }
                             )
                             if (editMode) {
@@ -501,7 +501,7 @@ private fun CcTileContent(
             LiquidGlassSurface(
                 modifier = Modifier.fillMaxSize(), cornerRadius = corner,
                 glassAlpha = if (isOn) 0.42f else lockState.glassAlpha, borderAlpha = lockState.borderAlpha,
-                onClick = if (editMode) null else {
+                onClick = if (editMode) null else ({
                     when (tile.kind) {
                         CcTileKind.ROTATION -> SystemToggleController.toggleAutoRotate(context)
                         CcTileKind.SILENT -> SystemToggleController.toggleSilent(context)
@@ -526,7 +526,8 @@ private fun CcTileContent(
                         }
                         else -> Unit
                     }
-                }
+                    Unit
+                })
             ) {
                 Box(modifier = Modifier.fillMaxSize().background(if (isOn) activeTint.copy(alpha = 0.85f) else Color.Transparent), contentAlignment = Alignment.Center) {
                     if (tile.colSpan >= 2) {
