@@ -198,6 +198,16 @@ fun IosAppIconView(
     useIphoneIcons: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val _voidState = LocalVoidDesign.current
+    if (_voidState.enabled) {
+        VoidThemedAppIcon(
+            app = app,
+            size = size,
+            theme = _voidState.iconTheme,
+            cornerPercent = _voidState.iconCornerPercent, modifier = modifier
+        )
+        return
+    }
     val corner = (size.value * 0.228f).dp
     val shape = RoundedCornerShape(corner)
     val sysType = remember(app.pkg, app.name, app.canUninstall, useIphoneIcons) {

@@ -1,4 +1,6 @@
 package com.vanraj.ios26
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.navigationBarsPadding
 
 import android.app.KeyguardManager
 import android.content.Context
@@ -118,6 +120,11 @@ fun TallClockLockView(
     onOpenTimer: () -> Unit,
     onUnlock: () -> Unit
 ) {
+    val _voidState = LocalVoidDesign.current
+    val _voidTilt by rememberSpatialTiltOffset(
+        enabled = _voidState.enabled && _voidState.wallpaperMode != VoidWallpaperMode.SYSTEM,
+        strength = _voidState.spatialTiltStrength
+    )
     val context = LocalContext.current
     val pxDensity = LocalDensity.current.density
     val currentState by rememberUpdatedState(lockState)
@@ -209,6 +216,13 @@ fun TallClockLockView(
                 )
             }
     ) {
+        if (_voidState.enabled && _voidState.wallpaperMode == VoidWallpaperMode.PRISM) {
+            VoidPrismWallpaperBackground(
+                tiltOffset = _voidTilt,
+                speed = _voidState.prismSpeed,
+                intensity = _voidState.prismIntensity
+            )
+        }
         Box(modifier = Modifier.fillMaxSize()) {
             val activeBg = if (showPasscode && lockClockBlurredBitmap != null) lockClockBlurredBitmap else lockWallpaperBitmap
             if (activeBg != null) {
@@ -702,7 +716,17 @@ fun TallClockLockView(
                 onCancel = { showPasscode = false }
             )
         }
-    }
+    
+        if (_voidState.enabled && _voidState.showFingerprintIcon) {
+            VoidFingerprintUnlockButton(
+                onUnlock = { onUnlock() },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 30.dp)
+            )
+        }
+}
 }
 
 @Composable
