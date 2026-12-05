@@ -1,11 +1,4 @@
 package com.vanraj.ios26
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.AnimatedVisibility
-import androidx.activity.compose.BackHandler
 
 import android.content.Context
 import android.content.Intent
@@ -154,8 +147,6 @@ fun HomeScreenView(
 
     var searchQuery by remember { mutableStateOf("") }
     var showSearch by remember { mutableStateOf(false) }
-    var showVoidDrawer by remember { mutableStateOf(false) }
-    val voidState = LocalVoidDesign.current
     var widgetModalOpen by remember { mutableStateOf(false) }
     var activeFolderId by remember { mutableStateOf<String?>(null) }
     var activeLibraryFolder by remember { mutableStateOf<AppFolderEntry?>(null) }
@@ -242,7 +233,6 @@ fun HomeScreenView(
 
     LaunchedEffect(homePressTrigger) {
         if (homePressTrigger > 0) {
-            showVoidDrawer = false
             showSearch = false
             activeFolderId = null
             activeLibraryFolder = null
@@ -366,28 +356,6 @@ fun HomeScreenView(
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .pointerInput(voidState.enabled, voidState.appDrawerEnabled) {
-                if (voidState.enabled && voidState.appDrawerEnabled) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val start = down.position
-                        var triggered = false
-                        while (true) {
-                            val ev = awaitPointerEvent()
-                            val ch = ev.changes.firstOrNull { it.id == down.id }
-                            if (ch == null || !ch.pressed) break
-                            val dx = ch.position.x - start.x
-                            val dy = ch.position.y - start.y
-                            if (!triggered && dy < -52.dp.toPx() && abs(dy) > abs(dx) * 1.85f && !editMode && !showSearch && !showVoidDrawer && pagerState.currentPage in 1..homePages.size) {
-                                triggered = true
-                                ch.consume()
-                                showVoidDrawer = true
-                                break
-                            }
-                        }
-                    }
-                }
-            }
     ) {
         val screenWidthPx = maxWidth.value * pxDensity
         val edgeZonePx = 42f * pxDensity
@@ -680,20 +648,10 @@ fun HomeScreenView(
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LiquidGlassSurface(cornerRadius = 18.dp, glassAlpha = lockState.glassAlpha, borderAlpha = lockState.borderAlpha, onClick = { showSearch = true }) {
+                LiquidGlassSurface(cornerRadius = 18.dp, glassAlpha = lockState.glassAlpha, borderAlpha = lockState.borderAlpha, onClick = { showSearch = true }) {
                     Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.Rounded.Search, null, tint = Color.White, modifier = Modifier.size(14.dp))
                         Text("Search", color = Color.White, fontSize = 12.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                    if (voidState.enabled && voidState.appDrawerEnabled) {
-                        LiquidGlassSurface(cornerRadius = 18.dp, glassAlpha = lockState.glassAlpha, borderAlpha = lockState.borderAlpha, onClick = { showVoidDrawer = true }) {
-                            Row(modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Icon(Icons.Rounded.KeyboardArrowUp, null, tint = Color.White, modifier = Modifier.size(15.dp))
-                                Text("Apps", color = Color.White, fontSize = 12.sp, fontFamily = iosSemiFont, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
                     }
                 }
             }
@@ -1010,34 +968,7 @@ fun HomeScreenView(
                 }
             }
         }
-    
-        BackHandler(enabled = showVoidDrawer) {
-            showVoidDrawer = false
-        }
-        AnimatedVisibility(
-            visible = showVoidDrawer,
-            enter = slideInVertically(initialOffsetY = { it / 3 }) + fadeIn(),
-            exit = slideOutVertically(targetOffsetY = { it / 3 }) + fadeOut(),
-            modifier = Modifier.fillMaxSize().zIndex(150f)
-        ) {
-            VoidAllAppsDrawer(
-                apps = orderedApps,
-                voidState = voidState,
-                columns = gridCols,
-                iconSize = iconSize.coerceAtLeast(48.dp),
-                onDismiss = { showVoidDrawer = false },
-                onLaunchApp = { picked ->
-                    showVoidDrawer = false
-                    runCatching {
-                        context.packageManager.getLaunchIntentForPackage(picked.pkg)?.let { intent ->
-                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            context.startActivity(intent)
-                        }
-                    }
-                }
-            )
-        }
-}
+    }
 }
 
 @Composable

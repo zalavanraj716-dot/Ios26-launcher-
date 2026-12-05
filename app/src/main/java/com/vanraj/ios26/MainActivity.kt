@@ -1,5 +1,4 @@
 package com.vanraj.ios26
-import androidx.compose.runtime.getValue
 
 import android.app.Activity
 import android.app.KeyguardManager
@@ -468,15 +467,7 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
         }
     }
 
-    val _voidCtx = LocalContext.current
-    val _voidState = VoidThemeBus.state.value
-    LaunchedEffect(Unit) { VoidThemeBus.ensureLoaded(_voidCtx) }
-    val _voidTilt by rememberSpatialTiltOffset(
-        enabled = _voidState.enabled && _voidState.wallpaperMode != VoidWallpaperMode.SYSTEM,
-        strength = _voidState.spatialTiltStrength
-    )
     CompositionLocalProvider(
-        LocalVoidDesign provides _voidState,
         LocalWaterdropIntensity provides lockState.waterdropIntensity,
         LocalWaterdropRefraction provides lockState.waterdropRefraction,
         LocalWaterdropStrength provides lockState.waterdropStrength,
@@ -590,25 +581,7 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
                                 }
                             }
                     ) {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                if (_voidState.enabled && _voidState.wallpaperMode == VoidWallpaperMode.PRISM) {
-                    VoidPrismWallpaperBackground(
-                        tiltOffset = _voidTilt,
-                        speed = _voidState.prismSpeed,
-                        intensity = _voidState.prismIntensity
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            if (_voidState.enabled && _voidState.wallpaperMode == VoidWallpaperMode.SPATIAL) {
-                                translationX = _voidTilt.x * 16f
-                                translationY = _voidTilt.y * 12f
-                            }
-                        }
-                ) {
-                    HomeScreenView(
+                        HomeScreenView(
                             apps = apps,
                             lockState = lockState,
                             onUpdateLockState = updateState,
@@ -620,8 +593,6 @@ fun Ios26LauncherRoot(initialLocked: Boolean = false) {
                             searchTrigger = searchTrigger,
                             homePressTrigger = homePressTrigger
                         )
-                }
-            }
                         if (ccVisible) {
                             Box(modifier = Modifier.fillMaxSize().pointerInput(Unit) {
                                 awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } }

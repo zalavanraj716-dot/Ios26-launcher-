@@ -562,8 +562,6 @@ fun LauncherSettingsScreen(
                         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Home Screen Icon Size: " + lockState.iconSizeDp.toInt().toString() + "dp", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
                             Slider(lockState.iconSizeDp, { previewMode = "icons"; onUpdateLockState(lockState.copy(iconSizeDp = it.coerceIn(32f, 84f))) }, valueRange = 32f..84f)
-                                                                                                                VoidCustomizationCard()
-
                                                                                                                 Text("Wallpaper Brightness (iPhone Vivid): " + (lockState.wallpaperBrightness * 100).toInt().toString() + "%", color = Color(0xFFFFD60A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Slider(lockState.wallpaperBrightness, { previewMode = "icons"; onUpdateLockState(lockState.copy(wallpaperBrightness = it.coerceIn(0.80f, 1.40f))) }, valueRange = 0.80f..1.40f)
 
